@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% set title = "Attack Lab - RSA+LWE" %}
+{% set header_title = "Attack Lab (MITM / Tamper / Replay / Downgrade)" %}
+{% set header_sub = "Demostración educativa: se altera el payload híbrido y se intenta descifrar. AND-combiner: si falta cualquiera (RSA o LWE), no hay K." %}
+{% block content %}
+
+<section class="card">
+  <h2>¿Qué vamos a demostrar?</h2>
+  <p class="muted">MITM-LWE / MITM-RSA: al alterar bytes de <code>ct_lwe</code> o <code>encap_rsa</code>, el servidor no reconstruye <code>K</code>. Replay: reusar payload viejo con nuevas claves → falla. Downgrade: intentar enviar solo RSA → falla por diseño AND.</p>
+  <p class="muted">Veredicto esperado: “Falla esperada: K no se reconstruye (AND)”.</p>
+</section>
+<div class="card">
+  <div class="controls" style="gap:10px;flex-wrap:wrap">
+    <label class="muted">Ataque</label>
+    <select class="sel" id="atk_mode" style="min-width:240px">
+      <option value="mitm_lwe" selected>MITM-LWE (corromper ct_lwe)</option>
+      <option value="mitm_rsa">MITM-RSA (corromper encap_rsa)</option>
+      <option value="replay">Replay (rotar claves servidor y reintentar)</option>
+      <option value="downgrade">Downgrade (enviar solo RSA)</option>
+    </select>
+    <button class="btn" id="btnLoadLocal">Cargar último (local)</button>
+    <button class="btn" id="btnPaste">Pegar portapapeles</button>
+    <button class="btn" id="btnExec">Ejecutar</button>
+    <span id="atk_status" class="tag">listo</span>
+  </div>
+  <p class="muted" style="margin-top:6px">Nota: esto opera a nivel de payloads (UI). No modifica el combiner ni las primitivas. Objetivo: mostrar que el AND-combiner protege si falta cualquiera.</p>
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+  <div class="card">
+    <h3>Payload original (solo lectura)</h3>
+    <div class="twoColsHeader">
+      <span class="label muted">JSON</span>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyOrig" aria-label="Copiar JSON original">Copiar</button></div>
+    </div>
+    <pre class="out" id="orig" style="min-height:220px">{"encap_rsa":"...","ct_lwe":"...","nonce":"...","ciphertext":"..."}</pre>
+  </div>
+  <div class="card">
+    <h3>Payload alterado</h3>
+    <div class="twoColsHeader">
+      <span class="label muted">JSON</span>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyAlter" aria-label="Copiar JSON alterado">Copiar</button></div>
+    </div>
+    <pre class="out" id="alter" style="min-height:220px;outline:2px solid rgba(239,68,68,.35)">-</pre>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h3>Resultado</h3>
+  <div class="kpis">
+    <div class="kpi"><div class="label">OK</div><div class="value" id="res_ok">-</div></div>
+    <div class="kpi"><div class="label">t descifrado (ms)</div><div class="value" id="res_ms">-</div></div>
+  </div>
+  <div class="sep"></div>
+  <div class="twoColsHeader">
+    <span class="label muted">Detalles</span>
+    <div class="btnsRight"><button class="btn btn-copy" id="copyRes" aria-label="Copiar resultado JSON">Copiar</button></div>
+  </div>
+  <pre class="out" id="res_out">Listo. Selecciona un ataque y ejecuta.</pre>
+  <p class="muted" style="margin-top:8px">Explicación: K = HKDF(k_rsa || k_lwe). Si falta cualquiera (o se corrompe encap_rsa/ct_lwe), no se puede reconstruir K y el AEAD no descifra.</p>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const fmt = x => (x===undefined||x===null||Number.isNaN(x)) ? '-' : (+x).toFixed(3);
+  const status = $("atk_status");
+  const orig = $("orig"), alter=$("alter"), out=$("res_out"), vOk=$("res_ok"), vMs=$("res_ms");
+
+  function clone(o){ try{ return JSON.parse(JSON.stringify(o)); }catch(_){ return null } }
+  function flipB64(s){
+    try{ if(!s||s.length<2) return s; const table="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const i=table.indexOf(s[0]); const n=(i>=0)? table[(i+1)%table.length] : (s[0]==='A'?'B':'A'); return n + s.slice(1); }catch(_){ return s }
+  }
+  async function pasteFromClipboard(){ try{ const t=await navigator.clipboard.readText(); if(t) orig.textContent=t; }catch(e){ alert('No se pudo leer del portapapeles'); } }
+  function loadLocal(){ const t=localStorage.getItem('lastHybridPayload'); if(t) orig.textContent = t; else alert('No hay lastHybridPayload en este navegador. Ve a Cifrar y copia primero.'); }
+
+  async function exec(){
+    status.textContent='ejecutando'; out.textContent='...'; vOk.textContent='-'; vMs.textContent='-';
+    let base; try{ base = JSON.parse(orig.textContent); }catch(e){ out.textContent='JSON original inválido'; status.textContent='error'; return; }
+    const mode = $("atk_mode").value;
+
+    if(mode==='replay'){
+      try{ await fetch('/api/rotate_keys',{method:'POST'}); }catch(_){ }
+      const r = await fetch('/api/decrypt_compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'hybrid', payload:base})});
+      const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+      if(!r.ok || !j){ out.textContent='Error '+r.status+'\n'+t; status.textContent='error'; return; }
+      vOk.textContent = String(!!j.ok); vMs.textContent = fmt(j.decrypt_ms); out.textContent = JSON.stringify(j,null,2);
+      alter.textContent = JSON.stringify(base,null,2);
+      status.textContent='listo'; return;
+    }
+
+    // Modificaciones en el payload
+    let m = clone(base); if(!m){ out.textContent='No se pudo clonar el payload'; status.textContent='error'; return; }
+    if(mode==='mitm_lwe'){
+      m.ct_lwe = flipB64(m.ct_lwe||'');
+    } else if(mode==='mitm_rsa'){
+      m.encap_rsa = flipB64(m.encap_rsa||'');
+    } else if(mode==='downgrade'){
+      m.ct_lwe = '';
+    }
+    alter.textContent = JSON.stringify(m,null,2);
+
+    const r = await fetch('/api/decrypt_compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'hybrid', payload:m})});
+    const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+    if(!r.ok || !j){ out.textContent='Error '+r.status+'\n'+t; status.textContent='error'; return; }
+    vOk.textContent = String(!!j.ok); vMs.textContent = fmt(j.decrypt_ms); out.textContent = JSON.stringify(j,null,2);
+    status.textContent='listo';
+  }
+
+  $("btnLoadLocal").onclick = loadLocal;
+  $("btnPaste").onclick = pasteFromClipboard;
+  $("btnExec").onclick = exec;
+
+  async function copyText(txt, el){
+    try{ await navigator.clipboard.writeText(txt||''); el.setAttribute('data-copied','1'); setTimeout(()=>el.removeAttribute('data-copied'),1200);}catch(e){alert('No se pudo copiar');}
+  }
+  document.getElementById('copyOrig').onclick = ()=> copyText(orig.textContent, orig);
+  document.getElementById('copyAlter').onclick = ()=> copyText(alter.textContent, alter);
+  document.getElementById('copyRes').onclick = ()=> copyText(out.textContent, out);
+})();
+</script>
+{% endblock %}
+

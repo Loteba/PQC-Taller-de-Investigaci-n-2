@@ -1,0 +1,6 @@
+# Ignorar credenciales locales y base de datos
+config_local.py
+experiments.db
+__pycache__/
+.venv/
+*.pyc

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% set title = "Portada · RSA + LWE" %}
+{% set header_title = "Transición Post‑Cuántica, explicada con un prototipo claro" %}
+{% set header_sub = "Híbrido RSA + LWE orientado a TLS 1.3 para medir costos (latencia, CPU y tamaños) y comunicar el proceso a no especialistas." %}
+{% set header_cta = '<a class="btn" href="'+url_for("page_handshake")+'">Probar Handshake</a> <a class="btn" href="'+url_for("page_encrypt")+'">Cifrar Texto</a>' %}
+{% block content %}
+
+<section class="card">
+  <h2>Estado por defecto</h2>
+  <p class="muted text-tech">Este demostrador mide el desempeño de un descifrado exitoso por defecto (AND‑combiner + AEAD). Los casos negativos se limitan a payloads incompletos y a las pruebas del Attack Lab.</p>
+  <p class="tiny-note muted">Nota: LWE usado aquí es educativo; no es un KEM NIST.</p>
+</section>
+
+<div class="grid cols-3">
+  <div class="card">
+    <h3>¿Qué es LWE (demo)?</h3>
+    <p class="muted">Un esquema educativo donde <b>cada bit</b> del mensaje se cifra en un par <code>(u,v)</code>. No es un KEM NIST; sirve para ilustrar <i>comportamientos</i> y <i>costes</i> del componente PQC.</p>
+  </div>
+  <div class="card">
+    <h3>¿Por qué híbrido?</h3>
+    <p class="muted">El cliente cifra el mismo secreto por dos vías (clásica y PQC) y el servidor combina el material con HKDF. Si un canal cayera, el otro mantiene la confidencialidad.</p>
+  </div>
+  <div class="card">
+    <h3>¿Qué medimos?</h3>
+    <p class="muted"><b>Latencia</b> (ms), <b>CPU</b> (%) y <b>tamaños</b> (bytes). Los resultados se visualizan y también se exportan a CSV, listos para tu informe.</p>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h3>Itinerario rápido</h3>
+  <ol class="muted">
+    <li>Ejecuta 1 o N corridas en <b>Handshake</b> y observa métricas y gráficos.</li>
+    <li>En <b>Cifrar</b>, compara Clásico vs Híbrido (tiempo y tamaño total del payload).</li>
+    <li>Usa <b>Descifrar</b> para validar la recuperación a partir del JSON.</li>
+  </ol>
+</div>
+
+<section class="card" style="margin-top:16px">
+  <h2>Fundamento teórico (resumen)</h2>
+  <details class="subcard"><summary>Ver resumen</summary>
+    <p class="muted text-tech"><b>RSA (visión rápida):</b> Usa clave pública/privada. En modo KEM, cifra un secreto corto <code>s</code> que luego se deriva a clave simétrica con HKDF. Ventaja: rendimiento al usar AEAD para el plano de datos.</p>
+    <p class="muted text-tech"><b>LWE (demo educativa):</b> Basado en problemas de error en entornos lineales; es resistente a ataques cuánticos conocidos. Aquí usamos una versión emulada para mostrar flujos y costes.</p>
+    <p class="muted text-tech"><b>Combiner AND (nuestro modelo):</b> El cliente obtiene <code>k_rsa</code> y <code>k_lwe</code>; el servidor deriva <code>K = HKDF(k_rsa || k_lwe)</code>. Si falta una mitad, no hay <code>K</code> → no hay descifrado.</p>
+    <p class="muted text-tech"><b>TLS 1.3 (educativo):</b> Simulamos transcript y Finished (MAC) para evidenciar integridad del handshake.</p>
+  </details>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>¿Por qué transición PQC?</h2>
+  <ul class="muted text-tech">
+    <li>Alinea con NIST PQC: coexistencia con un componente PQC antes de migrar del todo.</li>
+    <li>Trade‑off: más bytes en el componente LWE a cambio de resiliencia cuántica.</li>
+    <li>Medimos latencia (p50/p90/p99), CPU aprox y tamaños totales para justificar la decisión.</li>
+  </ul>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>Glosario básico</h2>
+  <ul class="muted text-tech">
+    <li>KEM, HKDF, AEAD, Transcript, Finished</li>
+    <li>Percentiles (p50/p90/p99), Throughput</li>
+  </ul>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>¿Qué es un híbrido AND (RSA + LWE)?</h2>
+  <p class="muted">
+    Combinamos dos secretos parciales: <code>k_rsa</code> (de RSA‑KEM) y <code>k_lwe</code> (de LWE/KEM o emulado).
+    Derivamos la clave final <code>K = HKDF(k_rsa || k_lwe)</code>. Si falta o se corrompe cualquiera de las dos entradas,
+    no hay <code>K</code> → no hay descifrado (seguridad AND). Objetivo: una vía de transición post‑cuántica con evidencia medible (latencia, CPU, tamaños).
+  </p>
+  </section>
+
+<section class="card" style="margin-top:16px">
+  <h2>Cómo funciona RSA</h2>
+  <h3>Explicación amigable</h3>
+  <p class="muted">RSA usa una clave pública para cifrar y una clave privada para descifrar. En el modo KEM, en lugar de cifrar todo el mensaje, se cifra un secreto corto para derivar claves simétricas rápidas.</p>
+  <details class="subcard"><summary>Ver más</summary>
+    <p>
+      <code>wrap_rsa = RSA-Encapsulate(s)</code> donde <code>s</code> es un secreto aleatorio.<br>
+      <code>k_rsa = HKDF(s, info="RSA-KEM")</code>.<br>
+      Integridad y padding seguros (por ejemplo, OAEP si ya se usa internamente).
+    </p>
+  </details>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>LWE / PKE emulado y el combiner</h2>
+  <h3>Explicación amigable</h3>
+  <p class="muted">LWE es una familia post‑cuántica: difícil incluso con computadoras cuánticas conocidas. En este prototipo, usamos una versión emulada (compatible con tu entorno Windows) para ilustrar el flujo y medir sobrecargas.</p>
+  <details class="subcard"><summary>Ver más</summary>
+    <p>
+      <code>ct_lwe = LWE-Encapsulate()</code> produce un secreto <code>k_lwe</code> (o PKE emula un KEM cifrando un <code>s</code> y derivando <code>k_lwe = HKDF(s)</code>).<br>
+      Combiner: <code>K = HKDF(k_rsa || k_lwe, info="HKDF-HANDSHAKE", outlen=32)</code>.
+    </p>
+  </details>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>Mapa de flujo (TLS 1.3 educativo)</h2>
+  <ul class="muted">
+    <li>Cliente → manda <code>wrap_rsa</code> + <code>ct_lwe</code> (como si fuera “KeyShare”).</li>
+    <li>Servidor → reconstruye <code>k_rsa</code> y <code>k_lwe</code>, deriva <code>K</code> y responde.</li>
+    <li>Transcript & Finished: hash de los mensajes y MAC final para detectar cambios.</li>
+  </ul>
+</section>
+
+<section class="card" style="margin-top:16px">
+  <h2>¿Qué verás en cada sección?</h2>
+  <ul class="muted">
+    <li><b>Handshake</b>: flujo, transcript/Finished, y verificación.</li>
+    <li><b>Cifrar/Descifrar</b>: comparación clásico vs. híbrido con resultados copiables.</li>
+    <li><b>Analytics</b>: tiempo real (SSE), modo estrés (p50/p90/p99, throughput) y barridos de tamaño.</li>
+    <li><b>Attack Lab</b>: ataques pedagógicos (MITM/Replay/Downgrade) y su falla esperada por seguridad AND.</li>
+    <li><b>Informe</b>: HTML imprimible con tablas, gráficos y (si activaste) Conclusión automática IA.</li>
+  </ul>
+</section>
+
+{% endblock %}
+

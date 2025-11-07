@@ -1,0 +1,1 @@
+    <div class="label muted" style="margin-top:8px">Plaintext (Clásico)</div>

@@ -1,0 +1,177 @@
+﻿{% extends "base.html" %}
+{% set title = "Descifrar Ã¢â‚¬â€ Classic/Hybrid" %}
+{% set header_title = "Descifrar Payload (Classic/Hybrid)" %}
+{% set header_sub = "Pega el JSON copiado desde Ã¢â‚¬Å“CifrarÃ¢â‚¬Â, o usa Ã¢â‚¬Å“Pegar ÃƒÂºltimo (local)Ã¢â‚¬Â que trae lo ÃƒÂºltimo guardado en tu navegador." %}
+{% block content %}
+
+<div class="grid cols-2">
+  <!-- CLÃƒÂSICO -->
+  <div class="card">
+    <div class="twoColsHeader">
+      <h3>Payload ClÃƒÂ¡sico</h3>
+      <div class="btnsRight">
+        <button class="btn btn-copy" id="pasteClassicClipboard">Pegar portapapeles</button>
+        <button class="btn" id="pasteClassicLocal">Pegar ÃƒÂºltimo (local)</button>
+        <button class="btn" id="decClassic">Descifrar clÃƒÂ¡sico</button>
+      </div>
+    </div>
+    <pre class="out" id="payloadClassic" contenteditable="true" spellcheck="false" style="min-height:220px">{"mode":"classic","nonce":"...","ciphertext":"...","wrap_rsa":"..."}</pre>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="label">Modo</div><div class="value" id="resCMode">Ã¢â‚¬â€</div></div>
+      <div class="kpi"><div class="label">t descifrado (ms)</div><div class="value" id="resCMs">Ã¢â‚¬â€</div></div>
+    </div>
+    <div class="twoColsHeader" style="margin-top:8px">
+      <div class="label muted">Plaintext (Clasico)</div>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyPlainClassic">Copiar</button></div>
+    </div>
+    <pre class="out" id="plainClassic">-</pre>
+  </div>
+
+  <!-- HÃƒÂBRIDO -->
+  <div class="card">
+    <div class="twoColsHeader">
+      <h3>Payload HÃƒÂ­brido</h3>
+      <div class="btnsRight">
+        <button class="btn btn-copy" id="pasteHybridClipboard">Pegar portapapeles</button>
+        <button class="btn" id="pasteHybridLocal">Pegar ÃƒÂºltimo (local)</button>
+        <button class="btn" id="decHybrid">Descifrar hÃƒÂ­brido</button>
+      </div>
+    </div>
+    <pre class="out" id="payloadHybrid" contenteditable="true" spellcheck="false" style="min-height:220px">{"mode":"hybrid","nonce":"...","ciphertext":"...","wrap_rsa":"...","wrap_lwe":"..."}</pre>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="label">Modo</div><div class="value" id="resHMode">Ã¢â‚¬â€</div></div>
+      <div class="kpi"><div class="label">t descifrado (ms)</div><div class="value" id="resHMs">Ã¢â‚¬â€</div></div>
+      <div class="kpi"><div class="label">OK (consistencia)</div><div class="value" id="resHOk">Ã¢â‚¬â€</div></div>
+    </div>
+    <div class="label muted" style="margin-top:8px">Plaintext (HÃƒÂ­brido)</div>
+    <pre class="out" id="plainHybrid">Ã¢â‚¬â€</pre>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="twoColsHeader">
+    <h3>Autocompletar y descifrar ambos</h3>
+    <div class="btnsRight">
+      <button class="btn" id="fillAndDecBoth">Autocompletar + Descifrar</button>
+    </div>
+  </div>
+  <p class="muted">Este botÃƒÂ³n trae automÃƒÂ¡ticamente lo ÃƒÂºltimo guardado (clÃƒÂ¡sico e hÃƒÂ­brido) desde tu navegador y ejecuta ambos descifrados. ÃƒÅ¡til para validar el flujo completo sin pegar nada.</p>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+const payC = document.getElementById('payloadClassic');
+const payH = document.getElementById('payloadHybrid');
+
+const pasteClassicClipboard = document.getElementById('pasteClassicClipboard');
+const pasteHybridClipboard  = document.getElementById('pasteHybridClipboard');
+const pasteClassicLocal = document.getElementById('pasteClassicLocal');
+const pasteHybridLocal  = document.getElementById('pasteHybridLocal');
+
+const decClassic = document.getElementById('decClassic');
+const decHybrid  = document.getElementById('decHybrid');
+const fillAndDecBoth = document.getElementById('fillAndDecBoth');
+
+const resCMode = document.getElementById('resCMode');
+const resCMs   = document.getElementById('resCMs');
+const plainClassic = document.getElementById('plainClassic');
+
+const resHMode = document.getElementById('resHMode');
+const resHMs   = document.getElementById('resHMs');
+const resHOk   = document.getElementById('resHOk');
+const plainHybrid = document.getElementById('plainHybrid');
+
+const fmt = x => (x===undefined||x===null||Number.isNaN(x)) ? "-" : (+x).toFixed(3);
+
+async function copyText(txt, targetPre){
+  try{
+    await navigator.clipboard.writeText(txt||"");
+    targetPre.setAttribute('data-copied','1');
+    setTimeout(()=>targetPre.removeAttribute('data-copied'), 1200);
+  }catch(e){ alert("No se pudo copiar. Copia manualmente."); }
+}
+
+async function postJSON(url, data){
+  const r = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data||{})});
+  const t = await r.text();
+  try { return {ok:r.ok, status:r.status, json:JSON.parse(t)} } catch(_) { return {ok:r.ok, status:r.status, json:null, raw:t} }
+}
+
+async function pasteFromClipboard(target){
+  try{
+    const txt = await navigator.clipboard.readText();
+    if(txt) target.textContent = txt;
+  }catch(e){
+    alert("No se pudo leer del portapapeles. Pega manualmente (Ctrl+V).");
+  }
+}
+
+function pasteFromLocal(key, target){
+  const txt = localStorage.getItem(key);
+  if(txt){ target.textContent = txt; }
+  else{ alert("No hay un Ã¢â‚¬ËœÃƒÂºltimoÃ¢â‚¬â„¢ guardado en este navegador para: "+key); }
+}
+
+pasteClassicClipboard.onclick = ()=> pasteFromClipboard(payC);
+pasteHybridClipboard.onclick  = ()=> pasteFromClipboard(payH);
+pasteClassicLocal.onclick = ()=> pasteFromLocal("lastClassicPayload", payC);
+pasteHybridLocal.onclick  = ()=> pasteFromLocal("lastHybridPayload",  payH);
+
+decClassic.onclick = async ()=>{
+  let obj; try{ obj = JSON.parse(payC.textContent); }catch(e){ plainClassic.textContent="JSON invÃƒÂ¡lido"; return; }
+  const r = await postJSON("/api/decrypt_compare",{ mode:"classic", payload:obj });
+  if(!r.ok){ plainClassic.textContent = "Error "+r.status+"\n"+(r.raw||""); return; }
+  const j = r.json;
+  resCMode.textContent = j.mode || "classic";
+  resCMs.textContent = fmt(j.decrypt_ms);
+  plainClassic.textContent = j.plaintext ?? "Ã¢â‚¬â€";
+};
+
+decHybrid.onclick = async ()=>{
+  let obj; try{ obj = JSON.parse(payH.textContent); }catch(e){ plainHybrid.textContent="JSON invÃƒÂ¡lido"; return; }
+  const r = await postJSON("/api/decrypt_compare",{ mode:"hybrid", payload:obj });
+  if(!r.ok){ plainHybrid.textContent = "Error "+r.status+"\n"+(r.raw||""); return; }
+  const j = r.json;
+  resHMode.textContent = j.mode || "hybrid";
+  resHMs.textContent = fmt(j.decrypt_ms);
+  resHOk.textContent = (j.ok===true || j.ok===false) ? String(j.ok) : "Ã¢â‚¬â€";
+  plainHybrid.textContent = j.plaintext ?? "Ã¢â‚¬â€";
+};
+
+fillAndDecBoth.onclick = async ()=>{
+  pasteFromLocal("lastClassicPayload", payC);
+  pasteFromLocal("lastHybridPayload",  payH);
+  await decClassic.click();
+  await decHybrid.click();
+};
+
+// Autocompletar si ya existen Ã¢â‚¬Å“ÃƒÂºltimosÃ¢â‚¬Â al abrir la pÃƒÂ¡gina
+window.addEventListener("DOMContentLoaded", ()=>{
+  const lc = localStorage.getItem("lastClassicPayload");
+  const lh = localStorage.getItem("lastHybridPayload");
+  if(lc && payC.textContent.trim().startsWith("{")===false) payC.textContent = lc;
+  if(lh && payH.textContent.trim().startsWith("{")===false) payH.textContent = lh;
+  // AÃƒÂ±adir botones de Copiar para plaintext si no existen en el HTML
+  try{
+    const pc = document.getElementById('plainClassic');
+    if(pc && !document.getElementById('copyPlainClassic')){
+      const bar=document.createElement('div'); bar.className='twoColsHeader'; bar.style.marginTop='8px';
+      bar.innerHTML='<div class="label muted">Plaintext (Clasico)</div><div class="btnsRight"><button class="btn btn-copy" id="copyPlainClassic">Copiar</button></div>';
+      pc.parentNode.insertBefore(bar, pc);
+      document.getElementById('copyPlainClassic').onclick=()=> copyText(pc.textContent, pc);
+    }
+    const ph = document.getElementById('plainHybrid');
+    if(ph && !document.getElementById('copyPlainHybrid')){
+      const bar2=document.createElement('div'); bar2.className='twoColsHeader'; bar2.style.marginTop='8px';
+      bar2.innerHTML='<div class="label muted">Plaintext (Hibrido)</div><div class="btnsRight"><button class="btn btn-copy" id="copyPlainHybrid">Copiar</button></div>';
+      ph.parentNode.insertBefore(bar2, ph);
+      document.getElementById('copyPlainHybrid').onclick=()=> copyText(ph.textContent, ph);
+    }
+  }catch(_){ /* no-op */ }
+
+  // (Prueba AND eliminada por solicitud)
+});
+</script>
+{% endblock %}
+

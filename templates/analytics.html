@@ -1,0 +1,424 @@
+{% extends "base.html" %}
+{% set title = "Análisis en vivo — RSA+LWE" %}
+{% set header_title = "Análisis en vivo de rendimiento (RSA + LWE)" %}
+{% set header_sub = "Híbrido (Handshake) y Comparativa (Clásico vs Híbrido), con tiempo real (SSE), lote y guardado." %}
+{% block content %}
+
+<section class="card">
+  <h2>Guía de lectura</h2>
+  <p class="muted">Explora latencias, CPU y bytes. En Híbrido puedes muestrear por polling o en tiempo real (SSE). En Comparativa obtén series de Clásico vs Híbrido y delta.</p>
+</section>
+
+<!-- TABS -->
+<div class="card">
+  <div class="controls tabs" style="gap:8px;flex-wrap:wrap">
+    <button class="btn" id="tabHybrid">Híbrido (Handshake)</button>
+    <button class="btn" id="tabCompare">Comparativa (Clásico vs Híbrido)</button>
+    <button class="btn" id="tabStress">Modo Estrés</button>
+    <span id="tabStatus" class="tag">Híbrido</span>
+  </div>
+  <div class="tiny-note muted">Consejo: usa “Exportar PNGs” para guardar los gráficos con nombres claros.</div>
+  <div class="tiny-note muted">Los botones y exportaciones no salen con URL localhost en pantalla (se descargan directo).</div>
+</div>
+
+<!-- ============ TAB 1: HÍBRIDO ============ -->
+<section id="tab_hybrid">
+  <!-- Controles: Polling -->
+  <div class="card">
+    <h3>Control — Híbrido (Polling)</h3>
+    <div class="controls">
+      <button class="btn" id="hy_start" aria-label="Iniciar muestreo">Iniciar</button>
+      <button class="btn" id="hy_stop" disabled aria-label="Detener muestreo">Detener</button>
+      <label class="muted">Intervalo (ms)</label>
+      <input class="txt" id="hy_tick" type="number" min="150" max="3000" value="600" style="width:120px">
+      <label class="muted">Máx. puntos</label>
+      <input class="txt" id="hy_maxPts" type="number" min="50" max="2000" value="300" style="width:120px">
+      <button class="btn" id="hy_clear">Limpiar</button>
+      <button class="btn" id="hy_csv">Descargar CSV</button>
+      <button class="btn" id="hy_snap">Exportar PNGs</button>
+      <button class="btn" id="hy_save">Guardar experimento</button>
+      <span id="hy_status" class="tag" style="margin-left:8px">listo</span>
+    </div>
+    <!-- Progreso de guardado -->
+    <div class="bar" id="hy_prog" aria-label="Progreso de guardado" style="margin-top:10px"><span id="hy_prog_fill"></span></div>
+    <div class="tiny-note muted" id="hy_prog_note">Listo</div>
+    <pre id="hy_err" class="out" style="display:none;margin-top:10px"></pre>
+  </div>
+
+  <!-- Gráficas -->
+  <div class="grid cols-3" style="margin-top:16px">
+    <div class="card">
+      <h3>Serie temporal (ms)</h3>
+      <canvas id="hy_chTimes" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Percentiles y media</h3>
+      <canvas id="hy_chBand" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>CPU (%)</h3>
+      <canvas id="hy_chCPU" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="grid cols-3" style="margin-top:16px">
+    <div class="card">
+      <h3>Histograma de latencias</h3>
+      <canvas id="hy_chHist" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Dispersión ms vs CPU</h3>
+      <canvas id="hy_chScatter" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Bytes (RSA vs LWE)</h3>
+      <canvas id="hy_chBytes" height="220"></canvas>
+    </div>
+  </div>
+
+  <!-- Tiempo real (SSE) -->
+  <div class="card" style="margin-top:16px">
+    <h3>Tiempo real (SSE)</h3>
+    <div class="controls">
+      <button class="btn" id="rt_connect" aria-label="Conectar SSE">Conectar</button>
+      <button class="btn" id="rt_stop" disabled aria-label="Detener SSE">Detener</button>
+      <label class="muted">Máx. puntos</label>
+      <input class="txt" id="rt_max" type="number" min="50" max="2000" value="300" style="width:120px">
+      <button class="btn" id="rt_clear">Limpiar</button>
+      <span class="tag" id="rt_state">desconectado</span>
+    </div>
+    <pre id="rt_err" class="out" style="display:none;margin-top:10px"></pre>
+  </div>
+</section>
+
+<!-- ============ TAB 2: COMPARATIVA ============ -->
+<section id="tab_compare" style="display:none">
+  <div class="card">
+    <h3>Control — Comparativa</h3>
+    <div class="controls">
+      <input class="txt" id="cp_text" placeholder="Texto (ej. 123456)" style="flex:1"/>
+      <input class="txt" id="cp_n" type="number" min="5" max="200" value="50" style="width:120px"/>
+      <button class="btn" id="cp_run">Lote (N)</button>
+      <button class="btn" id="cp_csv">Descargar CSV</button>
+      <button class="btn" id="cp_snap">Exportar PNGs</button>
+      <span id="cp_status" class="tag">listo</span>
+    </div>
+    <pre id="cp_errBox" class="out" style="display:none;margin-top:10px"></pre>
+  </div>
+
+  <div class="grid cols-3" style="margin-top:16px">
+    <div class="card">
+      <h3>Serie C/H (ms)</h3>
+      <canvas id="cp_chTimes" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Δ ms (H − C)</h3>
+      <canvas id="cp_chDelta" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Bytes totales</h3>
+      <canvas id="cp_chBytes" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="grid cols-2-eq" style="margin-top:16px">
+    <div class="card">
+      <h3>Histograma de latencias (Clásico, ms)</h3>
+      <canvas id="cp_chHistC" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Histograma de latencias (Híbrido, ms)</h3>
+      <canvas id="cp_chHistH" height="220"></canvas>
+    </div>
+  </div>
+</section>
+
+<!-- ============ TAB 3: MODO ESTRÉS ============ -->
+<section id="tab_stress" style="display:none">
+  <div class="card">
+    <h3>Control — Modo Estrés</h3>
+    <div class="controls">
+      <label class="muted">Concurrencia</label>
+      <input class="txt" id="st_conc" type="number" min="1" max="1000" value="100" style="width:120px"/>
+      <label class="muted">Iteraciones</label>
+      <input class="txt" id="st_iters" type="number" min="1" max="2000" value="1000" style="width:120px"/>
+      <button class="btn" id="st_run">Ejecutar estrés</button>
+      <button class="btn" id="st_clear">Limpiar</button>
+      <span id="st_status" class="tag">listo</span>
+    </div>
+    <!-- Progreso de ejecución (estimado) -->
+    <div class="bar" id="st_prog" aria-label="Progreso de estrés" style="margin-top:10px"><span id="st_prog_fill"></span></div>
+    <div class="tiny-note muted" id="st_prog_note">Listo</div>
+    <div class="tiny-note muted" id="st_params_note"></div>
+    <pre id="st_err" class="out" style="display:none;margin-top:10px"></pre>
+  </div>
+
+  <div class="kpis" style="margin-top:16px">
+    <div class="kpi"><div class="label">p50 (ms)</div><div class="value" id="st_p50">-</div></div>
+    <div class="kpi"><div class="label">p90 (ms)</div><div class="value" id="st_p90">-</div></div>
+    <div class="kpi"><div class="label">p99 (ms)</div><div class="value" id="st_p99">-</div></div>
+    <div class="kpi"><div class="label">Throughput (ops/s)</div><div class="value" id="st_tput">-</div></div>
+  </div>
+
+  <div class="grid cols-2" style="margin-top:16px">
+    <div class="card">
+      <h3>Percentiles</h3>
+      <canvas id="st_chPerc" height="220"></canvas>
+    </div>
+    <div class="card">
+      <h3>Resumen</h3>
+      <table class="kvtable">
+        <tbody>
+          <tr><th>OK</th><td id="st_ok">-</td></tr>
+          <tr><th>Errores</th><td id="st_errs">-</td></tr>
+          <tr><th>Concurrencia</th><td id="st_conc_out">-</td></tr>
+          <tr><th>Iteraciones</th><td id="st_iters_out">-</td></tr>
+          <tr><th>Tiempo total (s)</th><td id="st_wall">-</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const $ = (id)=>document.getElementById(id);
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const fmt=(x)=> (x==null||Number.isNaN(+x))? '-' : (+x).toFixed(2);
+  const stats=(arr)=>{ if(!arr.length) return {avg:0,std:0,p50:0,p95:0}; const s=[...arr].sort((a,b)=>a-b); const avg=s.reduce((a,b)=>a+b,0)/s.length; const v=s.reduce((a,b)=>a+(b-avg)*(b-avg),0)/s.length; const std=Math.sqrt(v); const pk=q=>s[Math.min(s.length-1,Math.floor(q*(s.length-1)))]; return {avg,std,p50:pk(.5),p95:pk(.95)}; };
+
+  // Tabs
+  const tabHybrid=$('tabHybrid'), tabCompare=$('tabCompare'), tabStress=$('tabStress'), tabStatus=$('tabStatus');
+  function setActive(btn){ [tabHybrid,tabCompare,tabStress].forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
+  function showTab(id,label,btn){ ['tab_hybrid','tab_compare','tab_stress'].forEach(s=>{ const el=$(s); if(el) el.style.display=(s===id)?'block':'none'; }); tabStatus.textContent=label; if(btn) setActive(btn); }
+  tabHybrid.onclick=()=> showTab('tab_hybrid','Híbrido',tabHybrid);
+  tabCompare.onclick=()=> showTab('tab_compare','Comparativa',tabCompare);
+  tabStress.onclick=()=> showTab('tab_stress','Estrés',tabStress);
+
+  // --------- HÍBRIDO (Polling) ---------
+  let hy_running=false, hy_tick=600, hy_max=300;
+  const hy_times=[], hy_cpu=[], hy_bytesRSA=[], hy_bytesLWE=[];
+  let hy_chTimes=null, hy_chBand=null, hy_chCPU=null, hy_chHist=null, hy_chScatter=null, hy_chBytes=null;
+  function makeLine(ctx,label){ return new Chart(ctx,{type:'line',data:{labels:[],datasets:[{label,data:[],tension:.25,fill:false}]},options:{responsive:true,plugins:{legend:{display:false}}}}); }
+  function makeBar(ctx,labels,d){ return new Chart(ctx,{type:'bar',data:{labels:labels||['RSA','LWE'],datasets:[{label:'bytes',data:d||[0,0]}]},options:{responsive:true,plugins:{legend:{display:false}}}}); }
+  function makeHist(ctx,arr){ const bins=10; const mm=(a)=>[Math.min(...a),Math.max(...a)]; if(!arr.length){ return new Chart(ctx,{type:'bar',data:{labels:[],datasets:[{label:'freq',data:[]}]}}); } const [mn,mx]=mm(arr); const step=(mx-mn||1)/bins; const counts=new Array(bins).fill(0); arr.forEach(v=>{ const idx=Math.min(bins-1, Math.max(0, Math.floor((v-mn)/step))); counts[idx]++; }); const labels=counts.map((_,i)=> (mn+i*step).toFixed(1)); return new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'freq',data:counts}]},options:{responsive:true,plugins:{legend:{display:false}}}}); }
+  function ensureHybridCharts(){ if(!hy_chTimes) hy_chTimes=makeLine($('hy_chTimes').getContext('2d'),'ms'); if(!hy_chBand) hy_chBand=makeLine($('hy_chBand').getContext('2d'),'p'); if(!hy_chCPU) hy_chCPU=makeLine($('hy_chCPU').getContext('2d'),'CPU'); if(!hy_chBytes) hy_chBytes=makeBar($('hy_chBytes').getContext('2d')); }
+  function updateHybridCharts(){ ensureHybridCharts(); const labels = hy_times.map((_,i)=>i+1); hy_chTimes.data.labels=labels; hy_chTimes.data.datasets[0].data=hy_times; hy_chTimes.update('none'); hy_chCPU.data.labels=labels; hy_chCPU.data.datasets[0].data=hy_cpu; hy_chCPU.update('none'); const lastRSA=hy_bytesRSA.at(-1)||0, lastLWE=hy_bytesLWE.at(-1)||0; hy_chBytes.data.datasets[0].data=[lastRSA,lastLWE]; hy_chBytes.update('none'); const st=stats(hy_times); hy_chBand.data.labels=['avg','p50','p95']; hy_chBand.data.datasets[0].data=[st.avg,st.p50,st.p95]; hy_chBand.update('none'); if(hy_chHist){ try{ hy_chHist.destroy(); }catch(_){ } } hy_chHist=makeHist($('hy_chHist').getContext('2d'), hy_times); if(!hy_chScatter){ hy_chScatter=new Chart($('hy_chScatter').getContext('2d'),{type:'scatter',data:{datasets:[{label:'ms vs CPU',data:hy_times.map((v,i)=>({x:v,y:hy_cpu[i]||0}))}]},options:{responsive:true,plugins:{legend:{display:false}}}});} else { hy_chScatter.data.datasets[0].data=hy_times.map((v,i)=>({x:v,y:hy_cpu[i]||0})); hy_chScatter.update('none'); } }
+  async function hy_loop(){ if(hy_running) return; hy_running=true; $('hy_start').disabled=true; $('hy_stop').disabled=false; $('hy_status').textContent='muestreando'; while(hy_running){ try{ const r=await fetch('/api/handshake',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}); const t=await r.json(); hy_times.push(+t.descifrado_ms||0); hy_cpu.push(+t.cpu_pct_aprox||0); const s=t.sizes_bytes||{}; hy_bytesRSA.push(+s.ciphertext_rsa_bytes||0); hy_bytesLWE.push(+s.ciphertext_lwe_bytes||0); if(hy_times.length>hy_max){ hy_times.shift(); hy_cpu.shift(); hy_bytesRSA.shift(); hy_bytesLWE.shift(); } updateHybridCharts(); }catch(e){ const box=$('hy_err'); box.style.display='block'; box.textContent='Error: '+e; } await new Promise(res=>setTimeout(res, hy_tick)); }
+  }
+  $('hy_start').onclick=()=>{ hy_tick=clamp(parseInt($('hy_tick').value||'600',10),150,3000); hy_max=clamp(parseInt($('hy_maxPts').value||'300',10),50,2000); hy_loop(); };
+  $('hy_stop').onclick =()=>{ hy_running=false; $('hy_start').disabled=false; $('hy_stop').disabled=true; $('hy_status').textContent='detenido'; };
+  $('hy_clear').onclick=()=>{ hy_times.length=0; hy_cpu.length=0; hy_bytesRSA.length=0; hy_bytesLWE.length=0; updateHybridCharts(); const box=$('hy_err'); box.style.display='none'; box.textContent=''; };
+  function getSaveN(){
+    const curr = hy_times.length || 0;
+    const pref = parseInt(($('hy_maxPts').value||'100'),10) || 100;
+    return clamp(curr || pref || 100, 5, 200);
+  }
+  $('hy_csv').onclick =()=>{ const n=getSaveN(); window.open('/api/handshake_batch_csv?n='+n,'_blank'); };
+  // Export PNGs (Híbrido)
+  $('hy_snap').onclick = ()=>{
+    const maps=[
+      ['hy_chTimes','serie_temporal_ms'],
+      ['hy_chBand','percentiles_media'],
+      ['hy_chCPU','cpu_porcentaje'],
+      ['hy_chHist','histograma_latencias'],
+      ['hy_chScatter','dispersion_ms_vs_cpu'],
+      ['hy_chBytes','bytes_rsa_vs_lwe']
+    ];
+    maps.forEach(([id,name])=>{ const cv=$(id); if(cv){ const a=document.createElement('a'); a.href=cv.toDataURL('image/png'); a.download=`hybrid_${name}.png`; a.click(); } });
+  };
+  // Guardado con progreso visual (estimado)
+  $('hy_save').onclick = async ()=>{
+    const n = getSaveN();
+    const hy_prog_fill = $('hy_prog_fill');
+    const hy_prog_note = $('hy_prog_note');
+    function setProg(p, txt){ hy_prog_fill.style.width = Math.max(0,Math.min(100,p))+'%'; if(txt!=null) hy_prog_note.textContent = txt; }
+    let fakeTimer = null;
+    function startFake(to){ clearInterval(fakeTimer); let cur=parseFloat(hy_prog_fill.style.width)||0; fakeTimer=setInterval(()=>{ cur=Math.min(cur+2, to); setProg(cur, `Guardando. ${Math.round(cur)}%`); if(cur>=to) clearInterval(fakeTimer); }, 180); }
+
+    $('hy_status').textContent='guardando.';
+    setProg(2, 'Preparando. 2%'); startFake(85);
+    try{
+      // 1) Obtener lote (progreso hasta 85%)
+      const r = await fetch('/api/handshake_batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({n})});
+      const j = await r.json();
+      clearInterval(fakeTimer); setProg(90, 'Procesando resultados. 90%');
+      // 2) Pedir título en modal (90% → confirmación)
+      const defTitle = 'Handshake batch '+n+' corridas';
+      const title = await openTitleModal(defTitle);
+      if(title == null){ $('hy_status').textContent='cancelado'; setProg(0,'Cancelado'); return; }
+      // 3) Preparar y guardar experimento (90% → 99%)
+      const runs=(j.sample||[]).map(x=>({mode:'hybrid',payload_size:0,encrypt_ms:0,decrypt_ms:x.descifrado_ms||0,total_bytes:(j.sizes_bytes?.ciphertext_rsa_bytes||0)+(j.sizes_bytes?.ciphertext_lwe_bytes||0),cpu_pct:x.cpu_pct_aprox||0,ok:x.ok||0}));
+      const arr=runs.map(u=>u.decrypt_ms); const st=stats(arr);
+      const notes='Guardado desde Analytics (Híbrido).';
+      startFake(99);
+      const sv=await fetch('/api/experiments/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title, notes, rng_seed:'', runs, summary:{metric:'handshake', p50:st.p50, p90:st.p95, p99:st.p95, mean:st.avg, throughput:0}})});
+      const sj=await sv.json();
+      clearInterval(fakeTimer); setProg(100, 'Completado 100%');
+      if(sj && sj.experiment_id){
+        $('hy_status').textContent='guardado';
+        toast('Experimento guardado','Reporte #'+sj.experiment_id+' listo.');
+        setTimeout(()=>{ window.open('/experiments/'+sj.experiment_id+'/report','_blank'); }, 450);
+        // Reiniciar barra tras completar
+        setTimeout(()=>{ setProg(0, 'Listo'); }, 1200);
+      }
+      else { $('hy_status').textContent='error'; alert('No se pudo guardar'); }
+    }catch(e){ clearInterval(fakeTimer); $('hy_status').textContent='error'; setProg(0, 'Error'); alert('Fallo guardando: '+e); }
+  };
+
+  // --------- HÍBRIDO (SSE) ---------
+  const rt_state=$('rt_state'); let ev=null; function rt_showErr(m){ const box=$('rt_err'); box.style.display='block'; box.textContent=m; }
+  $('rt_connect').onclick=()=>{ try{ if(ev){ ev.close(); } ev=new EventSource('/stream/analytics'); $('rt_connect').disabled=true; $('rt_stop').disabled=false; rt_state.textContent='conectado'; ev.onmessage=(e)=>{ try{ const j=JSON.parse(e.data||'{}'); hy_times.push(+j.descifrado_ms||0); hy_cpu.push(+j.cpu_pct_aprox||0); hy_bytesRSA.push(+j.ciphertext_rsa_bytes||0); hy_bytesLWE.push(+j.ciphertext_lwe_bytes||0); if(hy_times.length>clamp(parseInt($('rt_max').value||'300',10),50,2000)){ hy_times.shift(); hy_cpu.shift(); hy_bytesRSA.shift(); hy_bytesLWE.shift(); } updateHybridCharts(); }catch(_){ } }; ev.onerror=()=>{ rt_showErr('SSE error/fin de flujo'); $('rt_connect').disabled=false; $('rt_stop').disabled=true; rt_state.textContent='desconectado'; try{ ev.close(); }catch(_){ } ev=null; }; }catch(e){ rt_showErr('No se pudo abrir SSE: '+e); } };
+  $('rt_stop').onclick=()=>{ if(ev){ try{ ev.close(); }catch(_){ } ev=null; $('rt_connect').disabled=false; $('rt_stop').disabled=true; rt_state.textContent='desconectado'; } };
+  $('rt_clear').onclick=()=>{ hy_times.length=0; hy_cpu.length=0; hy_bytesRSA.length=0; hy_bytesLWE.length=0; updateHybridCharts(); const box=$('rt_err'); box.style.display='none'; box.textContent=''; };
+
+  // --------- COMPARATIVA ---------
+  let cp_chTimes=null, cp_chDelta=null, cp_chBytes=null, cp_chHistC=null, cp_chHistH=null;
+  function makeLineMulti(ctx,labels,dataSets){ return new Chart(ctx,{type:'line',data:{labels,datasets:dataSets},options:{responsive:true,plugins:{legend:{display:true}},scales:{x:{title:{display:true,text:'iteración'}},y:{title:{display:true,text:'ms'}}}}}); }
+  function makeBarSimple(ctx,labels,datasets){ return new Chart(ctx,{type:'bar',data:{labels,datasets},options:{responsive:true,plugins:{legend:{display:false}},scales:{y:{title:{display:true,text:'bytes'}}}}}); }
+  function histDataset(arr){ const bins=10; if(!arr.length) return {labels:[],data:[]}; const mn=Math.min(...arr), mx=Math.max(...arr); const step=(mx-mn||1)/bins; const counts=new Array(bins).fill(0); arr.forEach(v=>{ const idx=Math.min(bins-1, Math.max(0, Math.floor((v-mn)/step))); counts[idx]++; }); const labels=counts.map((_,i)=> (mn+i*step).toFixed(1)); return {labels,data:counts}; }
+  $('cp_run').onclick = async ()=>{
+    const n = clamp(parseInt($('cp_n').value||'50',10),5,200);
+    const text = $('cp_text').value || '123456';
+    $('cp_status').textContent='ejecutando';
+    try{
+      const r = await fetch('/api/encrypt_compare_batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plaintext:text,n})});
+      const j = await r.json();
+      // Normalizar a ms si llegan en segundos (heurística: p90 < 1)
+      const normMs = (arr)=>{ if(!arr||!arr.length) return []; const s=[...arr].sort((a,b)=>a-b); const p90=s[Math.floor(0.9*(s.length-1))]; const mult=(p90<1?1000:1); return arr.map(v=>v*mult); };
+      const cMs = normMs(j.classic_ms||[]);
+      const hMs = normMs(j.hybrid_ms||[]);
+      const labels = cMs.map((_,i)=>i+1);
+      if(cp_chTimes) cp_chTimes.destroy();
+      cp_chTimes = makeLineMulti($('cp_chTimes').getContext('2d'), labels, [
+        {label:'Clásico', data:cMs, tension:.25},
+        {label:'Híbrido', data:hMs, tension:.25}
+      ]);
+      const delta = hMs.map((v,i)=> v - (cMs[i]||0));
+      if(cp_chDelta) cp_chDelta.destroy();
+      cp_chDelta = new Chart($('cp_chDelta').getContext('2d'),{type:'line',data:{labels,datasets:[{label:'Δ ms (H−C)', data:delta, tension:.25}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:'iteración'}},y:{title:{display:true,text:'ms'}}}}});
+      const cBytes = j.classic_sizes?.total_bytes || 0, hBytes = j.hybrid_sizes?.total_bytes || 0;
+      if(cp_chBytes) cp_chBytes.destroy();
+      cp_chBytes = makeBarSimple($('cp_chBytes').getContext('2d'), ['Clásico','Híbrido'], [{label:'bytes', data:[cBytes,hBytes]}]);
+      const hc = histDataset(cMs), hh = histDataset(hMs);
+      if(cp_chHistC) cp_chHistC.destroy(); if(cp_chHistH) cp_chHistH.destroy();
+      cp_chHistC = new Chart($('cp_chHistC').getContext('2d'),{type:'bar',data:{labels:hc.labels,datasets:[{label:'frecuencia',data:hc.data}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:'ms'}},y:{title:{display:true,text:'frecuencia'}}}}});
+      cp_chHistH = new Chart($('cp_chHistH').getContext('2d'),{type:'bar',data:{labels:hh.labels,datasets:[{label:'frecuencia',data:hh.data}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{title:{display:true,text:'ms'}},y:{title:{display:true,text:'frecuencia'}}}}});
+      $('cp_status').textContent='listo';
+      // CSV botón
+      $('cp_csv').onclick = ()=>{
+        const header='iter,classic_ms,hybrid_ms\n';
+        const body = j.classic_ms.map((v,i)=>`${i+1},${j.classic_ms[i]},${j.hybrid_ms[i]}`).join('\n');
+        const a=document.createElement('a'); a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(header+body); a.download=`compare_${n}.csv`; a.click();
+      };
+      // PNGs botón
+      $('cp_snap').onclick = ()=>{
+        const maps=[
+          ['cp_chTimes','serie_CH_ms'],
+          ['cp_chDelta','delta_ms_H_menos_C'],
+          ['cp_chBytes','bytes_totales'],
+          ['cp_chHistC','hist_clasico'],
+          ['cp_chHistH','hist_hibrido']
+        ];
+        maps.forEach(([id,name])=>{ const cv=$(id); if(cv){ const a=document.createElement('a'); a.href=cv.toDataURL('image/png'); a.download=`compare_${name}.png`; a.click(); } });
+      };
+    }catch(e){ const box=$('cp_errBox'); box.style.display='block'; box.textContent=String(e); $('cp_status').textContent='error'; }
+  };
+
+  // --------- ESTRÉS ---------
+  let st_chPerc=null;
+  function ensureStressCharts(){ if(!st_chPerc){ st_chPerc=new Chart($('st_chPerc').getContext('2d'),{type:'bar',data:{labels:['p50','p90','p99'],datasets:[{label:'ms',data:[0,0,0]}]},options:{responsive:true,plugins:{legend:{display:false}}}}); } }
+  $('st_run').onclick = async ()=>{
+    const conc = clamp(parseInt($('st_conc').value||'100',10),1,1000);
+    const iters = clamp(parseInt($('st_iters').value||'1000',10),1,2000);
+    $('st_status').textContent='ejecutando';
+    // progreso visual
+    const st_prog_fill=$('st_prog_fill'); const st_prog_note=$('st_prog_note');
+    function stSetProg(p,txt){ st_prog_fill.style.width=Math.max(0,Math.min(100,p))+'%'; if(txt!=null) st_prog_note.textContent=txt; }
+    let stFakeTimer=null; function startStFake(to){ clearInterval(stFakeTimer); let cur=parseFloat(st_prog_fill.style.width)||0; stFakeTimer=setInterval(()=>{ cur=Math.min(cur+1.5,to); stSetProg(cur, `Ejecutando. ${Math.round(cur)}%`); if(cur>=to) clearInterval(stFakeTimer); }, 160); }
+    stSetProg(2,'Preparando. 2%'); startStFake(92);
+    try{
+      const r = await fetch('/api/stress_handshake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({concurrency:conc, iterations:iters})});
+      const j = await r.json();
+      $('st_status').textContent='listo';
+      $('st_p50').textContent = fmt(j.p50_ms);
+      $('st_p90').textContent = fmt(j.p90_ms);
+      $('st_p99').textContent = fmt(j.p99_ms);
+      $('st_tput').textContent = fmt(j.throughput_ops_per_sec);
+      $('st_ok').textContent   = String((j.n_ok != null) ? j.n_ok : '-');
+      $('st_errs').textContent = String((j.n_err != null) ? j.n_err : '-');
+      $('st_conc_out').textContent  = String(j.concurrency || conc);
+      $('st_iters_out').textContent = String(j.iterations || iters);
+      $('st_wall').textContent = fmt(j.wall_seconds);
+      ensureStressCharts();
+      st_chPerc.data.datasets[0].data = [j.p50_ms||0, j.p90_ms||0, j.p99_ms||0];
+      st_chPerc.update();
+      // Mostrar parámetros usados
+      const params=$('st_params_note'); if(params){ params.textContent = `Concurrencia: ${j.concurrency||conc} · Iteraciones: ${j.iterations||iters}`; }
+      clearInterval(stFakeTimer); stSetProg(100,'Completado 100%'); setTimeout(()=>{ stSetProg(0,'Listo'); }, 1200);
+    }catch(e){ const box=$('st_err'); box.style.display='block'; box.textContent=String(e); $('st_status').textContent='error'; }
+  };
+
+  $('st_clear').onclick = ()=>{
+    // reset KPIs
+    ['st_p50','st_p90','st_p99','st_tput','st_ok','st_errs','st_conc_out','st_iters_out','st_wall'].forEach(id=>{ const el=$(id); if(el) el.textContent='-'; });
+    // reset chart
+    ensureStressCharts(); st_chPerc.data.datasets[0].data=[0,0,0]; st_chPerc.update('none');
+    // clear error and progress
+    const box=$('st_err'); box.style.display='none'; box.textContent='';
+    const st_prog_fill=$('st_prog_fill'); const st_prog_note=$('st_prog_note'); st_prog_fill.style.width='0%'; st_prog_note.textContent='Listo';
+    const params=$('st_params_note'); if(params){ params.textContent=''; }
+    $('st_status').textContent='listo';
+  };
+
+  // init
+  window.addEventListener('DOMContentLoaded', ()=>{ tabHybrid.click(); ensureHybridCharts(); updateHybridCharts?.(); ensureUI(); });
+
+  // ====== UI helpers: Modal título + Toast ======
+  function ensureUI(){
+    // Modal
+    if(!document.getElementById('hy_modal_backdrop')){
+      const wrap=document.createElement('div');
+      wrap.className='modal-backdrop'; wrap.id='hy_modal_backdrop';
+      wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="hy_modal_title">
+        <h3 id="hy_modal_title">Guardar experimento</h3>
+        <div class="field">
+          <label class="muted" for="hy_title">Título del experimento</label>
+          <input id="hy_title" type="text" value="Experimento" />
+        </div>
+        <div class="actions">
+          <button class="btn" id="hy_cancel">Cancelar</button>
+          <button class="btn" id="hy_ok">Guardar</button>
+        </div>
+      </div>`;
+      document.body.appendChild(wrap);
+    }
+    // Toasts
+    if(!document.getElementById('toast_wrap')){
+      const tw=document.createElement('div'); tw.className='toast-wrap'; tw.id='toast_wrap'; document.body.appendChild(tw);
+    }
+  }
+
+  function openTitleModal(defaultTitle){
+    return new Promise((resolve)=>{
+      ensureUI();
+      const bd=$('hy_modal_backdrop'); const inp=$('hy_title'); const ok=$('hy_ok'); const cancel=$('hy_cancel');
+      bd.style.display='flex'; inp.value= defaultTitle || 'Experimento'; setTimeout(()=>inp.focus(), 30);
+      function close(v){ bd.style.display='none'; ok.onclick=null; cancel.onclick=null; resolve(v); }
+      ok.onclick=()=> close(inp.value.trim()||'Experimento');
+      cancel.onclick=()=> close(null);
+    });
+  }
+
+  function toast(title,msg,kind){
+    ensureUI();
+    const tw=$('toast_wrap'); const el=document.createElement('div'); el.className='toast '+(kind||'ok');
+    el.innerHTML=`<div class="title">${title}</div><div class="msg">${msg||''}</div>`;
+    tw.appendChild(el);
+    setTimeout(()=>{ try{ tw.removeChild(el); }catch(_){} }, 3500);
+  }
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,315 @@
+{% extends "base.html" %}
+{% set title = "Cifrar · Comparar" %}
+{% set header_title = "Comparar Cifrado de Texto: Clásico vs Híbrido" %}
+{% set header_sub = "Tiempo y tamaño total del payload (nonce + ciphertext + envolturas). Copia el JSON (legible o compacto) y se guardará además como último payload local." %}
+{% block content %}
+
+<section class="card">
+  <h2>Cómo se compara: Clásico vs. Híbrido</h2>
+  <p class="muted">
+    Clásico vs. Híbrido: ciframos el mismo texto y comparamos latencia y tamaño. En el modo híbrido, la clave <code>K</code> se usa con AEAD (por ejemplo, AES‑GCM); el payload contiene <code>encap_rsa</code>, <code>ct_lwe</code>, <code>nonce</code> y <code>ciphertext</code>.
+  </p>
+  <details class="subcard"><summary>Ver más</summary>
+    <p>
+      Híbrido AND: <code>K = HKDF(k_rsa || k_lwe)</code>. Si falta <code>encap_rsa</code> o <code>ct_lwe</code>, el servidor no puede reconstruir <code>K</code> → el descifrado falla como se espera.
+    </p>
+  </details>
+  <p class="muted tiny-note">Copia el JSON y pégalo en “Descifrar”: con encap_rsa y ct_lwe presentes, el servidor recuperará el texto (AND‑combiner + AEAD).</p>
+</section>
+
+<div class="grid cols-2-eq">
+  <!-- PANEL IZQUIERDO: CONTROLES + KPIs + GRÁFICA -->
+  <div class="card">
+    <h3>Entrada</h3>
+    <div class="controls">
+      <input class="txt" id="pt" placeholder="Escribe un texto (ej. 123456)" style="flex:1">
+      <button class="btn" id="btnOne">Comparar (1 vez)</button>
+    </div>
+    <div class="controls" style="margin-top:8px">
+      <input class="txt advanced" id="numN" type="number" min="5" max="200" value="20" style="width:120px">
+      <button class="btn advanced" id="btnBatch">Lote (N veces)</button>
+      <button class="btn advanced" id="btnCsv">Descargar CSV</button>
+    </div>
+    <div class="sep"></div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">t(ms) clásico</div><div class="value" id="tC">-</div><div class="delta" id="bC">bytes: -</div></div>
+      <div class="kpi"><div class="label">t(ms) híbrido</div><div class="value" id="tH">-</div><div class="delta" id="bH">bytes: -</div></div>
+      <div class="kpi"><div class="label">Δ tiempo (H − C)</div><div class="value" id="dT">-</div><div class="delta" id="dB">Δ bytes</div></div>
+      <div class="kpi"><div class="label">Len texto (bytes)</div><div class="value" id="lenIn">-</div><div class="delta" id="bitsIn">bits: -</div></div>
+    </div>
+    <div class="sep"></div>
+    <div class="card subcard">
+      <h3>Gráfica de tiempos (ms)</h3>
+      <canvas id="cmpChart" height="220"></canvas>
+    </div>
+    <div class="sep"></div>
+    <div class="bar" id="cmpBar"><span id="cmpBarFill"></span></div>
+    <div class="twoColsHeader" style="margin-top:8px">
+      <span class="label muted">Salida (resumen)</span>
+      <div class="btnsRight"></div>
+    </div>
+    <pre class="out" id="cmpOut">Listo para comparar…</pre>
+    <p class="muted" style="margin-top:8px">Consejo: usa “Copiar compacto” para pegar sin saltos en el módulo “Descifrar”.</p>
+  </div>
+
+  <!-- PANEL DERECHO: DOS CONTENEDORES (CLÁSICO / HÍBRIDO) -->
+  <div class="grid cols-2-eq">
+    <!-- CLÁSICO -->
+    <div class="card">
+      <div class="twoColsHeader">
+        <h3>Payload Clásico</h3>
+        <div class="btnsRight">
+          <button class="btn btn-copy" id="copyClassicPretty" aria-label="Copiar JSON clásico (legible)">Copiar JSON</button>
+          <button class="btn btn-copy" id="copyClassicCompact" aria-label="Copiar JSON clásico (compacto)">Copiar compacto</button>
+        </div>
+      </div>
+      <table class="kvtable">
+        <tbody>
+          <tr><th>nonce (bytes)</th><td id="c-nonce">-</td></tr>
+          <tr><th>ciphertext (bytes)</th><td id="c-ct">-</td></tr>
+          <tr><th>wrap RSA (bytes)</th><td id="c-wrap">-</td></tr>
+          <tr><th>Total (bytes)</th><td id="c-total">-</td></tr>
+          <tr><th>t cifrado (ms)</th><td id="c-time">-</td></tr>
+        </tbody>
+      </table>
+      <div class="label muted" style="margin-top:8px">JSON (Clásico)</div>
+      <pre class="out" id="payloadClassic">-</pre>
+      <div class="tiny-note"><span id="classicSaved" class="tag" hidden>Guardado como “último clásico”</span></div>
+    </div>
+
+    <!-- HÍBRIDO -->
+    <div class="card">
+      <div class="twoColsHeader">
+        <h3>Payload Híbrido</h3>
+        <div class="btnsRight">
+          <button class="btn btn-copy" id="copyHybridPretty" aria-label="Copiar JSON híbrido (legible)">Copiar JSON</button>
+          <button class="btn btn-copy" id="copyHybridCompact" aria-label="Copiar JSON híbrido (compacto)">Copiar compacto</button>
+        </div>
+      </div>
+      <table class="kvtable">
+        <tbody>
+          <tr><th>nonce (bytes)</th><td id="h-nonce">-</td></tr>
+          <tr><th>ciphertext (bytes)</th><td id="h-ct">-</td></tr>
+          <tr><th>wrap RSA (bytes)</th><td id="h-wrap-rsa">-</td></tr>
+          <tr><th>wrap LWE (bytes)</th><td id="h-wrap-lwe">-</td></tr>
+          <tr><th>Total (bytes)</th><td id="h-total">-</td></tr>
+          <tr><th>t cifrado (ms)</th><td id="h-time">-</td></tr>
+        </tbody>
+      </table>
+      <div class="label muted" style="margin-top:8px">JSON (Híbrido)</div>
+      <pre class="out" id="payloadHybrid">-</pre>
+      <div class="tiny-note"><span id="hybridSaved" class="tag" hidden>Guardado como “último híbrido”</span></div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+const pt = document.getElementById('pt');
+const btnOne = document.getElementById('btnOne');
+const btnBatch = document.getElementById('btnBatch');
+const btnCsv = document.getElementById('btnCsv');
+const numN = document.getElementById('numN');
+const cmpOut = document.getElementById('cmpOut');
+const tC = document.getElementById('tC'), tH=document.getElementById('tH'),
+      bC=document.getElementById('bC'), bH=document.getElementById('bH'),
+      dT=document.getElementById('dT'), dB=document.getElementById('dB'),
+      lenIn=document.getElementById('lenIn'), bitsIn=document.getElementById('bitsIn');
+
+const c_nonce = document.getElementById('c-nonce'),
+      c_ct = document.getElementById('c-ct'),
+      c_wrap = document.getElementById('c-wrap'),
+      c_total = document.getElementById('c-total'),
+      c_time = document.getElementById('c-time'),
+      pClassic = document.getElementById('payloadClassic'),
+      copyClassicPretty = document.getElementById('copyClassicPretty'),
+      copyClassicCompact = document.getElementById('copyClassicCompact'),
+      classicSaved = document.getElementById('classicSaved');
+
+const h_nonce = document.getElementById('h-nonce'),
+      h_ct = document.getElementById('h-ct'),
+      h_wrap_rsa = document.getElementById('h-wrap-rsa'),
+      h_wrap_lwe = document.getElementById('h-wrap-lwe'),
+      h_total = document.getElementById('h-total'),
+      h_time = document.getElementById('h-time'),
+      pHybrid = document.getElementById('payloadHybrid'),
+      copyHybridPretty = document.getElementById('copyHybridPretty'),
+      copyHybridCompact = document.getElementById('copyHybridCompact'),
+      hybridSaved = document.getElementById('hybridSaved');
+
+let cmpChart;
+const fmt = x => (x===undefined||x===null||Number.isNaN(x)) ? '-' : (+x).toFixed(3);
+function progress(p){ const f=document.getElementById('cmpBarFill'); if(f) f.style.width=Math.max(0,Math.min(100,p))+'%'; }
+
+async function postJSON(url, data){
+  const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{})});
+  const t = await r.text();
+  try { return {ok:r.ok, status:r.status, json:JSON.parse(t)} } catch(_) { return {ok:r.ok, status:r.status, json:null, raw:t} }
+}
+
+function updateTables(c,h,text){
+  // KPIs principales
+  tC.textContent = fmt(c.encrypt_ms); tH.textContent = fmt(h.encrypt_ms);
+  bC.textContent = 'bytes: '+(c.sizes.total_bytes); bH.textContent = 'bytes: '+(h.sizes.total_bytes);
+  dT.textContent = fmt(h.encrypt_ms - c.encrypt_ms);
+  dB.textContent = 'Δ bytes: '+(h.sizes.total_bytes - c.sizes.total_bytes);
+  const inBytes = new TextEncoder().encode(text).length;
+  lenIn.textContent = inBytes; bitsIn.textContent = 'bits: '+(inBytes*8);
+
+  // Clásico tabla
+  c_nonce.textContent = c.sizes.nonce_bytes;
+  c_ct.textContent = c.sizes.ciphertext_bytes;
+  c_wrap.textContent = c.sizes.wrap_rsa_bytes;
+  c_total.textContent = c.sizes.total_bytes;
+  c_time.textContent = fmt(c.encrypt_ms);
+  pClassic.textContent = JSON.stringify(c.payload, null, 2);
+
+  // Híbrido tabla
+  h_nonce.textContent = h.sizes.nonce_bytes;
+  h_ct.textContent = h.sizes.ciphertext_bytes;
+  h_wrap_rsa.textContent = h.sizes.wrap_rsa_bytes;
+  h_wrap_lwe.textContent = h.sizes.wrap_lwe_bytes;
+  h_total.textContent = h.sizes.total_bytes;
+  h_time.textContent = fmt(h.encrypt_ms);
+  pHybrid.textContent = JSON.stringify(h.payload, null, 2);
+}
+
+function renderChart(cms, hms, labels, mode){
+  if(cmpChart) cmpChart.destroy();
+  if(mode === 'one'){
+    cmpChart = new Chart(document.getElementById('cmpChart'), {
+      type: 'bar',
+      data: { labels: ['Clásico','Híbrido'], datasets: [{ label: 'ms', data: [cms, hms] }] },
+      options: { responsive:true, plugins:{legend:{display:false}} }
+    });
+  }else{
+    cmpChart = new Chart(document.getElementById('cmpChart'), {
+      type: 'line',
+      data: { labels, datasets: [{label:'Clásico', data:cms, tension:.25},{label:'Híbrido', data:hms, tension:.25}] },
+      options: { responsive:true }
+    });
+  }
+}
+
+btnOne.onclick = async ()=>{
+  const text = pt.value || '123456';
+  btnOne.disabled=true; btnBatch.disabled=true; progress(10);
+  const r = await postJSON('/api/encrypt_compare',{plaintext:text});
+  if(!r.ok){ cmpOut.textContent = 'Error '+r.status+'\n'+(r.raw||''); btnOne.disabled=false; btnBatch.disabled=false; progress(0); return; }
+  const j = r.json; const c = j.classic, h = j.hybrid;
+  cmpOut.textContent = 'OK – comparado 1 vez.';
+  updateTables(c,h,text);
+  renderChart(c.encrypt_ms, h.encrypt_ms, null, 'one');
+  // Guardar últimos payloads en localStorage
+  localStorage.setItem('lastClassicPayload', JSON.stringify(c.payload));
+  localStorage.setItem('lastHybridPayload', JSON.stringify(h.payload));
+  classicSaved.hidden = false; hybridSaved.hidden = false;
+  setTimeout(()=>{classicSaved.hidden=true; hybridSaved.hidden=true;}, 1800);
+  if(window.toast) toast('Comparación lista','Se guardaron los últimos payloads.');
+  progress(100); setTimeout(()=>progress(0),700);
+  btnOne.disabled=false; btnBatch.disabled=false;
+};
+
+btnBatch.onclick = async ()=>{
+  const n = Math.max(5, Math.min(200, parseInt(numN.value||'20',10)));
+  const text = pt.value || '123456';
+  btnBatch.disabled=true; btnOne.disabled=true; progress(10);
+  const r = await postJSON('/api/encrypt_compare_batch',{plaintext:text,n});
+  if(!r.ok){ cmpOut.textContent = 'Error '+r.status+'\n'+(r.raw||''); btnBatch.disabled=false; btnOne.disabled=false; progress(0); return; }
+  const j = r.json;
+  const avg = arr => arr.reduce((a,b)=>a+b,0)/arr.length;
+  const cAvg = avg(j.classic_ms), hAvg = avg(j.hybrid_ms);
+  cmpOut.textContent = 'OK – lote '+j.n+' corridas (promedios mostrados).';
+  updateTables(
+    { encrypt_ms:cAvg, sizes:j.classic_sizes, payload:{info:'(payload omitido en lote)'} },
+    { encrypt_ms:hAvg, sizes:j.hybrid_sizes,  payload:{info:'(payload omitido en lote)'} },
+    text
+  );
+  renderChart(j.classic_ms, j.hybrid_ms, j.classic_ms.map((_,i)=>i+1), 'batch');
+  btnCsv.onclick = ()=>{
+    const a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,'+encodeURIComponent('iter,classic_ms,hybrid_ms\n'+j.classic_ms.map((v,i)=>`${i+1},${j.classic_ms[i]},${j.hybrid_ms[i]}`).join('\n'));
+    a.download = `encrypt_compare_${j.n}.csv`;
+    a.click();
+  };
+  if(window.toast) toast('Lote listo', `Se ejecutaron ${j.n} corridas.`);
+  progress(100); setTimeout(()=>progress(0),700);
+  btnBatch.disabled=false; btnOne.disabled=false;
+};
+
+// COPIAR (legible / compacto)
+async function copyText(txt, targetPre){
+  try{
+    await navigator.clipboard.writeText(txt);
+    targetPre.setAttribute('data-copied','1');
+    setTimeout(()=>targetPre.removeAttribute('data-copied'), 1200);
+  }catch(e){ alert('No se pudo copiar. Copia manualmente.'); }
+}
+
+copyClassicPretty.onclick = ()=> {
+  const pretty = pClassic.textContent;
+  if(pretty.trim() !== '-'){
+    copyText(pretty, pClassic);
+    localStorage.setItem('lastClassicPayload', pretty);
+    classicSaved.hidden = false; setTimeout(()=>classicSaved.hidden=true, 1600);
+  }
+};
+copyClassicCompact.onclick = ()=> {
+  const pretty = pClassic.textContent;
+  if(pretty.trim() !== '-'){
+    const compact = JSON.stringify(JSON.parse(pretty));
+    copyText(compact, pClassic);
+    localStorage.setItem('lastClassicPayload', compact);
+    classicSaved.hidden = false; setTimeout(()=>classicSaved.hidden=true, 1600);
+  }
+};
+
+copyHybridPretty.onclick = ()=> {
+  const pretty = pHybrid.textContent;
+  if(pretty.trim() !== '-'){
+    copyText(pretty, pHybrid);
+    localStorage.setItem('lastHybridPayload', pretty);
+    hybridSaved.hidden = false; setTimeout(()=>hybridSaved.hidden=true, 1600);
+  }
+};
+copyHybridCompact.onclick = ()=> {
+  const pretty = pHybrid.textContent;
+  if(pretty.trim() !== '-'){
+    const compact = JSON.stringify(JSON.parse(pretty));
+    copyText(compact, pHybrid);
+    localStorage.setItem('lastHybridPayload', compact);
+    hybridSaved.hidden = false; setTimeout(()=>hybridSaved.hidden=true, 1600);
+  }
+};
+
+// Compat: derivar tamaños si el backend no los provee por campo
+function updateTables(c,h,text){
+  const b64len = (s)=>{ try{ return s? atob(s).length : 0 }catch(_){ return 0 } };
+  const cs = (()=>{ const sz=c.sizes||{}; const pl=c.payload||{}; const ctB=(sz.ciphertext_bytes!=null)? sz.ciphertext_bytes : b64len(pl.ciphertext); const tot=(sz.total_bytes!=null)? sz.total_bytes : ctB; return { nonce_bytes: sz.nonce_bytes ?? 0, ciphertext_bytes: ctB, wrap_rsa_bytes: sz.wrap_rsa_bytes ?? 0, total_bytes: tot }; })();
+  const hs = (()=>{ const sz=h.sizes||{}; const pl=h.payload||{}; const nB=(sz.nonce_bytes!=null)? sz.nonce_bytes : b64len(pl.nonce); const ctB=(sz.ciphertext_bytes!=null)? sz.ciphertext_bytes : b64len(pl.ciphertext); const rB=(sz.wrap_rsa_bytes!=null)? sz.wrap_rsa_bytes : b64len(pl.encap_rsa); const lB=(sz.wrap_lwe_bytes!=null)? sz.wrap_lwe_bytes : b64len(pl.ct_lwe); const tot=(sz.total_bytes!=null)? sz.total_bytes : (nB+ctB+rB+lB); return { nonce_bytes:nB, ciphertext_bytes:ctB, wrap_rsa_bytes:rB, wrap_lwe_bytes:lB, total_bytes:tot }; })();
+
+  tC.textContent = fmt(c.encrypt_ms); tH.textContent = fmt(h.encrypt_ms);
+  bC.textContent = 'bytes: '+(cs.total_bytes); bH.textContent = 'bytes: '+(hs.total_bytes);
+  dT.textContent = fmt(h.encrypt_ms - c.encrypt_ms);
+  dB.textContent = 'Delta bytes: '+(hs.total_bytes - cs.total_bytes);
+  const inBytes = new TextEncoder().encode(text).length;
+  lenIn.textContent = inBytes; bitsIn.textContent = 'bits: '+(inBytes*8);
+
+  c_nonce.textContent = cs.nonce_bytes;
+  c_ct.textContent = cs.ciphertext_bytes;
+  c_wrap.textContent = cs.wrap_rsa_bytes;
+  c_total.textContent = cs.total_bytes;
+  c_time.textContent = fmt(c.encrypt_ms);
+  pClassic.textContent = JSON.stringify(c.payload, null, 2);
+
+  h_nonce.textContent = hs.nonce_bytes;
+  h_ct.textContent = hs.ciphertext_bytes;
+  h_wrap_rsa.textContent = hs.wrap_rsa_bytes;
+  h_wrap_lwe.textContent = hs.wrap_lwe_bytes;
+  h_total.textContent = hs.total_bytes;
+  h_time.textContent = fmt(h.encrypt_ms);
+  pHybrid.textContent = JSON.stringify(h.payload, null, 2);
+}
+</script>
+{% endblock %}

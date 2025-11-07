@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% set title = "Handshake · RSA + LWE" %}
+{% set header_title = "Handshake híbrido (RSA + LWE)" %}
+{% set header_sub = "Ejecución 1 o N veces; observa latencia, CPU y tamaños. Opcional: modo TLS (educativo)." %}
+{% block content %}
+
+<section class="card">
+  <h2>Cómo funciona (paso a paso)</h2>
+  <p class="muted text-tech">
+    Cliente encapsula dos secretos: <code>k_rsa</code> y <code>k_lwe</code>.<br>
+    Servidor descapsula ambos y deriva <code>K</code> con HKDF.<br>
+    Con TLS educativo: calculamos <code>transcript_hash</code> y <code>finished_mac</code>.
+  </p>
+  <p class="muted">Si alteras el transcript → Finished falla (detección de manipulación).</p>
+</section>
+
+<div class="grid cols-2" style="margin-top:16px">
+  <div class="card">
+    <h3>Control</h3>
+    <div class="controls">
+      <button class="btn" id="runOne">Ejecutar 1 vez</button>
+      <input class="txt advanced" id="numRuns" type="number" min="5" max="200" value="20" style="width:120px">
+      <button class="btn advanced" id="runBatch">Ejecutar lote</button>
+      <a id="downloadCsv" class="btn advanced" href="#" download>Descargar CSV</a>
+    </div>
+    <div class="sep"></div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Latencia media (ms)</div><div class="value" id="kAvg">-</div><div class="delta" id="kStd">± -</div></div>
+      <div class="kpi"><div class="label">CPU aprox (%)</div><div class="value" id="kCPU">-</div><div class="delta" id="kP50">P50: -</div></div>
+      <div class="kpi"><div class="label">CT RSA (bytes)</div><div class="value" id="kRsa">-</div><div class="delta" id="kPk">PubKey: -</div></div>
+      <div class="kpi"><div class="label">CT LWE (bytes)</div><div class="value" id="kLwe">-</div><div class="delta" id="kP95">P95: -</div></div>
+    </div>
+    <div class="sep"></div>
+    <div class="bar"><span id="hsBar"></span></div>
+    <div class="twoColsHeader" style="margin-top:8px">
+      <span class="label muted">Salida (JSON)</span>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyHsOut" aria-label="Copiar salida JSON">Copiar</button></div>
+    </div>
+    <pre class="out" id="hsOut">Listo para ejecutar.</pre>
+  </div>
+
+  <div class="card">
+    <h3>Gráfica de latencias</h3>
+    <canvas id="latChart" height="220"></canvas>
+    <div class="sep"></div>
+    <canvas id="spark" class="spark"></canvas>
+  </div>
+</div>
+
+<!-- TLS 1.3 educativo -->
+<section class="card" style="margin-top:16px">
+  <h2>TLS educativo (positivo por defecto)</h2>
+  <p class="muted text-tech">Por defecto el handshake exitoso deriva <code>K</code> a partir de <code>k_rsa</code> y <code>k_lwe</code>. En modo TLS educativo, <b>Finished</b> confirma la integridad del transcript. Si usas el botón de prueba para corromper el transcript, entonces <b>Finished</b> fallará (caso negativo controlado).</p>
+</section>
+<div class="card" style="margin-top:16px">
+  <div class="twoColsHeader">
+    <h3>Modo TLS 1.3 (educativo)</h3>
+    <div class="btnsRight">
+      <button class="btn" id="tlsGen" aria-label="Generar transcript TLS">Generar</button>
+      <button class="btn" id="tlsVerify" disabled aria-label="Verificar Finished">Verificar</button>
+      <button class="btn" id="tlsCorrupt" disabled title="Modifica 1 byte del transcript antes del Finished. Debe fallar la verificación." aria-label="Corromper transcript">Corromper transcript</button>
+      <span id="tlsState" class="tag">idle</span>
+    </div>
+  </div>
+  <div class="grid cols-2">
+    <div>
+      <div class="twoColsHeader">
+        <span class="label muted">ClientHello</span>
+        <div class="btnsRight"><button class="btn btn-copy" id="copyTlsCH" aria-label="Copiar ClientHello">Copiar</button></div>
+      </div>
+      <pre class="out" id="tlsCH">-</pre>
+    </div>
+    <div>
+      <div class="twoColsHeader">
+        <span class="label muted">ServerHello</span>
+        <div class="btnsRight"><button class="btn btn-copy" id="copyTlsSH" aria-label="Copiar ServerHello">Copiar</button></div>
+      </div>
+      <pre class="out" id="tlsSH">-</pre>
+    </div>
+  </div>
+  <div class="grid cols-2" style="margin-top:10px">
+    <div>
+      <div class="twoColsHeader">
+        <span class="label muted">Transcript hash (SHA‑256, hex)</span>
+        <div class="btnsRight"><button class="btn btn-copy" id="copyTlsTH" aria-label="Copiar Transcript Hash">Copiar</button></div>
+      </div>
+      <pre class="out" id="tlsTH">-</pre>
+    </div>
+    <div>
+      <div class="twoColsHeader">
+        <span class="label muted">Finished (HMAC‑SHA256, hex)</span>
+        <div class="btnsRight"><button class="btn btn-copy" id="copyTlsFIN" aria-label="Copiar Finished">Copiar</button></div>
+      </div>
+      <pre class="out" id="tlsFIN">-</pre>
+    </div>
+  </div>
+  <pre id="tlsOut" class="out" style="margin-top:10px">Listo. Usa Generar, luego Verificar. Corromper cambia 1 byte del ClientHello.</pre>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+const runOne = document.getElementById('runOne');
+const runBatch = document.getElementById('runBatch');
+const numRuns = document.getElementById('numRuns');
+const hsOut = document.getElementById('hsOut');
+const downloadCsv = document.getElementById('downloadCsv');
+const kAvg = document.getElementById('kAvg');
+const kStd = document.getElementById('kStd');
+const kP50 = document.getElementById('kP50');
+const kP95 = document.getElementById('kP95');
+const kCPU = document.getElementById('kCPU');
+const kRsa = document.getElementById('kRsa');
+const kPk  = document.getElementById('kPk');
+const kLwe = document.getElementById('kLwe');
+let ch = null, spark = null;
+
+function fmt(x){ return (x==null||isNaN(x))? '-' : (Math.round(x*100)/100).toString(); }
+function progress(p){ const bar=document.getElementById('hsBar'); if(bar) bar.style.width = Math.max(0, Math.min(100, p))+'%'; }
+async function postJSON(url, obj){
+  try{
+    const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj||{})});
+    const t = await r.text(); let j=null; try{ j = JSON.parse(t);}catch(_){ }
+    return {ok:r.ok, status:r.status, json:j, raw:t};
+  }catch(e){ return {ok:false, status:0, raw:String(e)} }
+}
+function stats(arr){
+  if(!arr.length) return {avg:0,std:0,p50:0,p95:0};
+  const s = [...arr].sort((a,b)=>a-b);
+  const avg = s.reduce((a,b)=>a+b,0)/s.length;
+  const variance = s.reduce((a,b)=>a+(b-avg)*(b-avg),0)/s.length;
+  const std = Math.sqrt(variance);
+  const p = q => s[Math.min(s.length-1, Math.floor(q*(s.length-1)))];
+  return {avg,std,p50:p(0.5),p95:p(0.95)};
+}
+function makeChart(ctx, labels, data){
+  return new Chart(ctx,{type:"line",data:{labels,datasets:[{label:"ms",data,tension:.25,fill:false}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{display:true},y:{display:true}}}});
+}
+function makeSpark(ctx, data){
+  return new Chart(ctx,{type:"line",data:{labels:data.map((_,i)=>i+1),datasets:[{data,tension:.3,pointRadius:0}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:{display:false},y:{display:false}}}});
+}
+
+runOne.onclick = async ()=>{
+  runOne.disabled = true; progress(15);
+  const resp = await postJSON("/api/handshake",{});
+  if(!resp.ok){ hsOut.textContent = "Error "+resp.status+"\n"+(resp.raw||""); runOne.disabled=false; progress(0); return; }
+  const j = resp.json;
+  hsOut.textContent = JSON.stringify(j,null,2);
+  kCPU.textContent = fmt(j.cpu_pct_aprox);
+  kRsa.textContent = j.sizes_bytes?.ciphertext_rsa_bytes ?? '-';
+  kPk.textContent  = "PubKey: "+(j.sizes_bytes?.pubkey_rsa_bytes ?? '-');
+  kLwe.textContent = j.sizes_bytes?.ciphertext_lwe_bytes ?? '-';
+  const ms = [j.descifrado_ms||0];
+  const st = stats(ms);
+  kAvg.textContent = fmt(st.avg); kStd.textContent = "± "+fmt(st.std); kP50.textContent = "P50: "+fmt(st.p50); kP95.textContent = "P95: "+fmt(st.p95);
+  if(ch) ch.destroy(); if(spark) spark.destroy();
+  ch = makeChart(document.getElementById('latChart'), ["1"], ms);
+  spark = makeSpark(document.getElementById('spark'), ms);
+  progress(100); setTimeout(()=>progress(0),700);
+  runOne.disabled=false;
+};
+
+runBatch.onclick = async ()=>{
+  const n = Math.max(5, Math.min(200, parseInt(numRuns.value||"20",10)));
+  runBatch.disabled = true; runOne.disabled = true;
+  progress(10); hsOut.textContent = "Ejecutando lote de "+n+"...";
+  const resp = await postJSON("/api/handshake_batch",{n});
+  if(!resp.ok){ hsOut.textContent = "Error "+resp.status+"\n"+(resp.raw||""); runBatch.disabled=false; runOne.disabled=false; progress(0); return; }
+  const j = resp.json;
+  hsOut.textContent = JSON.stringify(j.sample?.slice(0,5),null,2) + "\n... ("+j.sample.length+" filas)";
+  const ms = j.sample.map(x=>x.descifrado_ms);
+  const st = stats(ms);
+  kAvg.textContent = fmt(st.avg); kStd.textContent = "± "+fmt(st.std);
+  kP50.textContent = "P50: "+fmt(st.p50); kP95.textContent = "P95: "+fmt(st.p95);
+  kCPU.textContent = fmt(j.avg_cpu_pct);
+  kRsa.textContent = j.sizes_bytes?.ciphertext_rsa_bytes ?? '-';
+  kPk.textContent  = "PubKey: "+(j.sizes_bytes?.pubkey_rsa_bytes ?? '-');
+  kLwe.textContent = j.sizes_bytes?.ciphertext_lwe_bytes ?? '-';
+  if(ch) ch.destroy(); if(spark) spark.destroy();
+  ch = makeChart(document.getElementById('latChart'), ms.map((_,i)=>i+1), ms);
+  spark = makeSpark(document.getElementById('spark'), ms);
+  downloadCsv.href = "/api/handshake_batch_csv?n="+n;
+  downloadCsv.setAttribute("download","handshake_batch_"+n+".csv");
+  progress(100); setTimeout(()=>progress(0),700);
+  runBatch.disabled=false; runOne.disabled=false;
+};
+
+// Copiar salidas JSON
+document.getElementById('copyHsOut').onclick = async ()=>{
+  try{ await navigator.clipboard.writeText(hsOut.textContent||''); hsOut.setAttribute('data-copied','1'); setTimeout(()=>hsOut.removeAttribute('data-copied'),1200);}catch(e){ alert('No se pudo copiar'); }
+};
+
+// TLS 1.3 educativo
+(function(){
+  const $ = id=>document.getElementById(id);
+  const chEl=$("tlsCH"), shEl=$("tlsSH"), thEl=$("tlsTH"), finEl=$("tlsFIN"), out=$("tlsOut"), state=$("tlsState");
+  function flipB64(s){ try{ if(!s||s.length<2) return s; const t="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; const i=t.indexOf(s[0]); const n=(i>=0)? t[(i+1)%t.length] : (s[0]==='A'?'B':'A'); return n+s.slice(1);}catch(_){return s} }
+  $("tlsGen").onclick= async ()=>{
+    state.textContent='generando';
+    const r = await fetch('/api/handshake_tls_edu',{method:'POST'});
+    const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+    if(!r.ok || !j){ out.textContent = 'Error '+r.status+'\n'+t; state.textContent='error'; return; }
+    chEl.textContent = JSON.stringify(j.clienthello, null, 2);
+    shEl.textContent = JSON.stringify(j.serverhello, null, 2);
+    thEl.textContent = j.transcript_hash_hex || '-';
+    finEl.textContent= j.finished_hex || '-';
+    out.textContent = 'OK - generado'; state.textContent='listo';
+    document.getElementById('tlsVerify').disabled=false;
+    document.getElementById('tlsCorrupt').disabled=false;
+  };
+  $("tlsVerify").onclick = async ()=>{
+    state.textContent='verificando';
+    let ch, sh; try{ ch=JSON.parse(chEl.textContent); sh=JSON.parse(shEl.textContent);}catch(_){ out.textContent='JSON invalido'; state.textContent='error'; return; }
+    const finished_hex = (finEl.textContent||'').trim();
+    const r = await fetch('/api/handshake_tls_verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clienthello:ch,serverhello:sh,finished_hex})});
+    const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+    if(!r.ok || !j){ out.textContent='Error '+r.status+'\n'+t; state.textContent='error'; return; }
+    out.textContent = JSON.stringify(j,null,2);
+    state.textContent = j.ok? 'OK' : 'FALLO';
+  };
+  $("tlsCorrupt").onclick = ()=>{
+    try{
+      const obj = JSON.parse(chEl.textContent);
+      obj.encap_rsa = flipB64(obj.encap_rsa||'');
+      chEl.textContent = JSON.stringify(obj,null,2);
+      out.textContent = 'Transcript alterado: encap_rsa mutado (1 char)';
+    }catch(_){ out.textContent='No se pudo alterar (JSON invalido)'; }
+  };
+  // Copiar bloques TLS
+  async function copyPre(id){ try{ const el=document.getElementById(id); await navigator.clipboard.writeText(el.textContent||''); el.setAttribute('data-copied','1'); setTimeout(()=>el.removeAttribute('data-copied'),1200);}catch(e){ alert('No se pudo copiar'); } }
+  const map = [['copyTlsCH','tlsCH'],['copyTlsSH','tlsSH'],['copyTlsTH','tlsTH'],['copyTlsFIN','tlsFIN']];
+  for(const [btnId, preId] of map){ const b=document.getElementById(btnId); if(b) b.onclick=()=>copyPre(preId); }
+})();
+</script>
+{% endblock %}
+

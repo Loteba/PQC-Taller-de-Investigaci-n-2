@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% set title = "Reporte de Experimento" %}
+{% set header_title = "Reporte de Experimento" %}
+{% set header_sub = "Vista imprimible (Ctrl+P / Imprimir PDF)" %}
+{% block content %}
+
+<section class="card">
+  <h2>Transición PQC con Híbrido RSA + LWE (orientado a TLS 1.3)</h2>
+  <p class="muted">Autor: Tu Nombre · Curso/Asignatura · Fecha: {{ exp.created_at or '-' }}</p>
+  <p>Este informe resume resultados experimentales de un prototipo híbrido RSA+LWE orientado a TLS 1.3 con seguridad AND. Se incluyen métricas de latencia, tamaños y, cuando está disponible, interpretación automática por IA.</p>
+</section>
+
+<div class="card">
+  <div class="twoColsHeader">
+    <h3>{{ exp.title or ('Experimento #' + exp.id|string) }}</h3>
+    <div class="btnsRight"><button class="btn" onclick="window.print()">Imprimir / PDF</button></div>
+  </div>
+  <p class="muted">ID: {{ exp.id }} | Fecha: {{ exp.created_at }} | RNG seed: {{ exp.rng_seed or '-' }}</p>
+  <p>{{ exp.notes or '' }}</p>
+</div>
+
+<div class="grid cols-2" style="margin-top:16px">
+  <div class="card">
+    <h3>Resumen</h3>
+    <table class="kvtable"><tbody>
+      {% for s in sums %}
+      <tr><th>Metric</th><td>{{ s.metric }}</td></tr>
+      <tr><th>mean (ms)</th><td>{{ '%.3f'|format(s.mean or 0) }}</td></tr>
+      <tr><th>p50 / p90 / p99 (ms)</th><td>{{ '%.3f'|format(s.p50 or 0) }} / {{ '%.3f'|format(s.p90 or 0) }} / {{ '%.3f'|format(s.p99 or 0) }}</td></tr>
+      <tr><th>throughput (ops/s)</th><td>{{ '%.2f'|format(s.throughput or 0) }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <div class="card">
+    <h3>Gráfico (ms)</h3>
+    <canvas id="rep_ms" height="220"></canvas>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h3>Corridas</h3>
+  <table class="kvtable"><tbody>
+    <tr><th>#</th><th>mode</th><th>decrypt_ms</th><th>cpu_pct</th><th>total_bytes</th><th>ok</th></tr>
+    {% for r in runs %}
+    <tr>
+      <td>{{ r.id }}</td>
+      <td>{{ r.mode }}</td>
+      <td>{{ '%.3f'|format(r.decrypt_ms or 0) }}</td>
+      <td>{{ '%.2f'|format(r.cpu_pct or 0) }}</td>
+      <td>{{ r.total_bytes or 0 }}</td>
+      <td>{{ r.ok }}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <h3>Conclusión automática (IA)</h3>
+  {% if ai %}
+    <pre class="out" id="ai_json">{{ ai|tojson(indent=2) }}</pre>
+    {% if ai.summary %}
+      <div class="label muted" style="margin-top:8px">Resumen</div>
+      <pre class="out">{{ ai.summary }}</pre>
+    {% endif %}
+    {% if ai.highlights %}
+      <div class="label muted" style="margin-top:8px">Highlights</div>
+      <pre class="out">{{ ai.highlights }}</pre>
+    {% endif %}
+    {% if ai.recommendations %}
+      <div class="label muted" style="margin-top:8px">Recomendaciones</div>
+      <pre class="out">{{ ai.recommendations }}</pre>
+    {% endif %}
+  {% else %}
+    <pre class="out">Sin interpretación de IA guardada para este experimento.</pre>
+  {% endif %}
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  const ms = {{ runs|tojson }}.map(r=>r.decrypt_ms||0);
+  const labels = ms.map((_,i)=>i+1);
+  const ctx = document.getElementById('rep_ms');
+  if(typeof Chart!=='undefined'){
+    new Chart(ctx,{type:'line',data:{labels,datasets:[{label:'ms',data:ms,tension:.25,fill:false}]},options:{responsive:true,plugins:{legend:{display:false}}}});
+  }
+})();
+</script>
+{% endblock %}
+

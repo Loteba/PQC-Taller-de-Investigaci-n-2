@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Inicio — Transición PQC (RSA + LWE){% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Transición a la criptografía post-cuántica</h1>
+    <p>Prototipo educativo de <b>híbrido RSA + LWE</b> para medir <i>latencia</i>, <i>CPU</i> y <i>tamaños</i>, y explicar el flujo a audiencias no técnicas.</p>
+    <div class="cta">
+      <a class="btn" href="/handshake">Probar Handshake</a>
+      <a class="btn ghost" href="/lwe">Cifrar/Descifrar texto</a>
+    </div>
+  </div>
+</section>
+
+<section class="grid">
+  <article class="card">
+    <h3>¿Qué es LWE?</h3>
+    <p><b>LWE</b> (Learning With Errors) es un problema duro sobre sistemas lineales con ruido. Aquí usamos una versión <b>didáctica</b> para ilustrar cómo crecerían los tamaños/tiempos al añadir un componente PQC.</p>
+  </article>
+  <article class="card">
+    <h3>¿Por qué un híbrido?</h3>
+    <p>Combinar <b>clásico + PQC</b> es una estrategia de transición: si uno falla, el otro mantiene la seguridad. Medimos el “costo” adicional (ms/%/bytes).</p>
+  </article>
+  <article class="card">
+    <h3>Qué NO es</h3>
+    <p>Este LWE no es un KEM NIST productivo (p.ej., Kyber). Sirve para <b>entrenar y medir</b> el impacto de la transición.</p>
+  </article>
+</section>
+{% endblock %}

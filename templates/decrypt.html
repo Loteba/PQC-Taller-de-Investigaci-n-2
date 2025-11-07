@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% set title = "Descifrar - Clásico/Híbrido" %}
+{% set header_title = "Descifrar Payload (Clásico/Híbrido)" %}
+{% set header_sub = "Pega el JSON copiado desde 'Cifrar', o usa 'Pegar último (local)' que trae lo último guardado en tu navegador." %}
+{% block content %}
+
+<section class="card">
+  <h2>¿Qué esperar al descifrar?</h2>
+  <p class="muted">
+    Si falta <code>encap_rsa</code> o <code>ct_lwe</code>, el servidor no puede reconstruir <code>K</code> — falla esperada (seguridad AND). Si todo está íntegro, el plaintext aparece abajo.
+  </p>
+  <p class="tiny-note muted">Tip: puedes pegar manualmente en cada lado o usar “Autocompletar + Descifrar”.</p>
+  
+</section>
+
+<section class="card">
+  <h2>Descifrado: positivo por defecto</h2>
+  <p class="muted text-tech">Con <code>encap_rsa</code> y <code>ct_lwe</code> presentes e íntegros, el servidor reconstruye <code>K</code> (AND: RSA+LWE) y el AEAD valida integridad/confidencialidad — <b>Descifrado correcto</b>.</p>
+  <p class="muted tiny-note">Caso negativo controlado: si falta <code>encap_rsa</code> o <code>ct_lwe</code> (o el AEAD no valida) se mostrará <b>Falla esperada (modelo AND)</b>.</p>
+</section>
+
+<div class="grid cols-2-eq">
+  <!-- CLÁSICO -->
+  <div class="card">
+    <div class="twoColsHeader">
+      <h3>Payload Clásico</h3>
+      <div class="btnsRight">
+        <button class="btn btn-copy" id="pasteClassicClipboard" aria-label="Pegar desde portapapeles (clásico)">Pegar portapapeles</button>
+        <button class="btn" id="pasteClassicLocal" aria-label="Pegar último local (clásico)">Pegar último (local)</button>
+        <button class="btn" id="decClassic" aria-label="Descifrar clásico">Descifrar clásico</button>
+      </div>
+    </div>
+    <pre class="out" id="payloadClassic" contenteditable="true" spellcheck="false" style="min-height:220px">{"mode":"classic","nonce":"...","ciphertext":"...","wrap_rsa":"..."}</pre>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="label">Modo</div><div class="value" id="resCMode">-</div></div>
+      <div class="kpi"><div class="label">t descifrado (ms)</div><div class="value" id="resCMs">-</div></div>
+    </div>
+    <div class="twoColsHeader" style="margin-top:6px">
+      <span class="label muted">Estado</span>
+      <span class="tag" id="resCStatus" title=""></span>
+    </div>
+    <div class="twoColsHeader" style="margin-top:8px">
+      <div class="label muted">Plaintext (Clásico)</div>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyPlainClassic" aria-label="Copiar plaintext clásico">Copiar</button></div>
+    </div>
+    <pre class="out" id="plainClassic">-</pre>
+  </div>
+
+  <!-- HÍBRIDO -->
+  <div class="card">
+    <div class="twoColsHeader">
+      <h3>Payload Híbrido</h3>
+      <div class="btnsRight">
+        <button class="btn btn-copy" id="pasteHybridClipboard" aria-label="Pegar desde portapapeles (híbrido)">Pegar portapapeles</button>
+        <button class="btn" id="pasteHybridLocal" aria-label="Pegar último local (híbrido)">Pegar último (local)</button>
+        <button class="btn" id="decHybrid" aria-label="Descifrar híbrido">Descifrar híbrido</button>
+      </div>
+    </div>
+    <pre class="out" id="payloadHybrid" contenteditable="true" spellcheck="false" style="min-height:220px">{"mode":"hybrid","nonce":"...","ciphertext":"...","encap_rsa":"...","ct_lwe":"..."}</pre>
+    <div class="kpis" style="margin-top:10px">
+      <div class="kpi"><div class="label">Modo</div><div class="value" id="resHMode">-</div></div>
+      <div class="kpi"><div class="label">t descifrado (ms)</div><div class="value" id="resHMs">-</div></div>
+      <div class="kpi"><div class="label">OK (consistencia)</div><div class="value" id="resHOk">-</div></div>
+    </div>
+    <div class="twoColsHeader" style="margin-top:6px">
+      <span class="label muted">Estado</span>
+      <span class="tag" id="resHStatus" title=""></span>
+    </div>
+    <div class="twoColsHeader" style="margin-top:8px">
+      <div class="label muted">Plaintext (Híbrido)</div>
+      <div class="btnsRight"><button class="btn btn-copy" id="copyPlainHybrid" aria-label="Copiar plaintext híbrido">Copiar</button></div>
+    </div>
+    <pre class="out" id="plainHybrid">-</pre>
+  </div>
+</div>
+
+<div class="card" style="margin-top:16px">
+  <div class="twoColsHeader">
+    <h3>Autocompletar y descifrar ambos</h3>
+    <div class="btnsRight">
+      <button class="btn" id="fillAndDecBoth">Autocompletar + Descifrar</button>
+    </div>
+  </div>
+  <p class="muted">Este botón trae automáticamente lo último guardado (clásico e híbrido) desde tu navegador y ejecuta ambos descifrados. Útil para validar el flujo completo sin pegar nada.</p>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+const payC = document.getElementById('payloadClassic');
+const payH = document.getElementById('payloadHybrid');
+
+const resCMode = document.getElementById('resCMode');
+const resCMs = document.getElementById('resCMs');
+const resCStatus = document.getElementById('resCStatus');
+const plainC = document.getElementById('plainClassic');
+
+const resHMode = document.getElementById('resHMode');
+const resHMs = document.getElementById('resHMs');
+const resHOk = document.getElementById('resHOk');
+const resHStatus = document.getElementById('resHStatus');
+const plainH = document.getElementById('plainHybrid');
+
+async function pasteClipboard(target){
+  try{ const t=await navigator.clipboard.readText(); if(t) target.textContent = t; }
+  catch(e){ alert('No se pudo leer del portapapeles'); }
+}
+function pasteLocal(target, key){
+  const t=localStorage.getItem(key);
+  if(t) target.textContent = t; else alert('No hay '+key+' en este navegador. Ve a Cifrar y copia primero.');
+}
+
+async function decClassic(){
+  let payload; try{ payload = JSON.parse(payC.textContent); }catch(_){ resCStatus.textContent='JSON inválido'; return; }
+  try{
+    const r = await fetch('/api/decrypt_compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'classic', payload})});
+    const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+    if(!r.ok || !j){ resCStatus.textContent='error'; plainC.textContent=t; return; }
+    resCMode.textContent = j.mode||'classic';
+    resCMs.textContent = (j.decrypt_ms!=null? j.decrypt_ms.toFixed(3) : '-');
+    resCStatus.textContent = 'OK';
+    plainC.textContent = j.plaintext||'-';
+  }catch(e){ resCStatus.textContent='error'; plainC.textContent=String(e); }
+}
+
+async function decHybrid(){
+  let payload; try{ payload = JSON.parse(payH.textContent); }catch(_){ resHStatus.textContent='JSON inválido'; return; }
+  try{
+    const r = await fetch('/api/decrypt_compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:'hybrid', payload})});
+    const t = await r.text(); let j=null; try{ j=JSON.parse(t) }catch(_){ }
+    if(!r.ok || !j){ resHStatus.textContent='error'; plainH.textContent=t; return; }
+    resHMode.textContent = j.mode||'hybrid';
+    resHMs.textContent = (j.decrypt_ms!=null? j.decrypt_ms.toFixed(3) : '-');
+    resHOk.textContent = String(!!j.ok);
+    resHStatus.textContent = j.ok? 'OK' : 'FALLO';
+    plainH.textContent = j.plaintext||'-';
+  }catch(e){ resHStatus.textContent='error'; plainH.textContent=String(e); }
+}
+
+document.getElementById('pasteClassicClipboard').onclick = ()=> pasteClipboard(payC);
+document.getElementById('pasteClassicLocal').onclick = ()=> pasteLocal(payC,'lastClassicPayload');
+document.getElementById('decClassic').onclick = decClassic;
+
+document.getElementById('pasteHybridClipboard').onclick = ()=> pasteClipboard(payH);
+document.getElementById('pasteHybridLocal').onclick = ()=> pasteLocal(payH,'lastHybridPayload');
+document.getElementById('decHybrid').onclick = decHybrid;
+
+document.getElementById('fillAndDecBoth').onclick = async ()=>{
+  pasteLocal(payC,'lastClassicPayload');
+  pasteLocal(payH,'lastHybridPayload');
+  await decClassic();
+  await decHybrid();
+};
+</script>
+{% endblock %}
+
